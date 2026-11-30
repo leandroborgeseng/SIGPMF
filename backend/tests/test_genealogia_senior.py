@@ -314,3 +314,31 @@ def test_timeout_de_consulta_vira_indisponivel(db):
         assert exc.value.motivo == "timeout" and "tempo" in exc.value.mensagem
     finally:
         db.rollback()
+
+
+def test_senior_duas_matriculas_mesmo_dependente_uma_aresta(db):
+    """Mesmo titular em mais de uma matrícula, o mesmo dependente e o mesmo grau: uma aresta, a mais recente."""
+    titular, dep = "zz-gen-dup-tit", "zz-gen-dup-dep"
+    antiga = datetime(2020, 1, 1, tzinfo=UTC)
+    recente = datetime(2024, 6, 1, 15, tzinfo=UTC)
+    try:
+        db.add(Cidadao(cidadao_id=titular, nome="ZZGENEALOGIA TITULAR DUAS MATRICULAS"))
+        db.add(Cidadao(cidadao_id=dep, nome="ZZGENEALOGIA DEPENDENTE UNICO"))
+        for numcad, quando in ((801, antiga), (802, None), (803, recente)):
+            db.add(SeniorDependente(
+                numemp=1, tipcol=1, numcad=numcad, coddep=1,
+                nome="ZZGENEALOGIA DEPENDENTE UNICO", grau="filho(a)", papel="descendente",
+                cidadao_id=dep, cidadao_titular_id=titular, fonte_atualizado_em=quando, sistema="SENIOR"))
+        db.flush()
+        geracao = materializar(db)["geracao"]
+        linhas = db.execute(text("""
+            SELECT sentido, parentesco, forca, base, fonte_atualizado_em
+              FROM gold.genealogia_arestas
+             WHERE geracao = :g AND origem = :o AND destino = :d AND base = 'SENIOR'
+        """), {"g": geracao, "o": titular, "d": dep}).all()
+        assert len(linhas) == 1
+        aresta = linhas[0]
+        assert (aresta.sentido, aresta.parentesco, aresta.forca, aresta.base) == ("descendente", "filho(a)", "forte", "SENIOR")
+        assert aresta.fonte_atualizado_em == recente
+    finally:
+        db.rollback()

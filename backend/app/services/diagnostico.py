@@ -1,8 +1,8 @@
-"""Diagnóstico seguro de falhas da origem (SQL Server) e normalização de tipos do driver.
+"""Diagnóstico seguro de falhas da origem (SQL Server) e do banco do SIGPMF (Postgres).
 
 Nada aqui guarda valores de linha, host, usuário ou senha: só a classe da exceção, o número do erro do
-SQL Server, a tabela sendo lida, o nome do objeto inexistente (207/208) e o último ponto do traceback
-(arquivo:linha em função).
+SQL Server ou o SQLSTATE numérico do Postgres (ex.: 21000), a tabela sendo lida, o nome do objeto
+inexistente (207/208) e o último ponto do traceback (arquivo:linha em função).
 """
 import datetime as dt
 import hashlib
@@ -78,27 +78,88 @@ def _texto(exc: BaseException) -> str:
     return " ".join(partes)
 
 
+# Etapas da carga (controle.execucoes.etapa). Só estes textos entram na mensagem.
+_ETAPAS = frozenset({"leitura", "bronze", "prata", "ouro"})
+# Marca em erro_objeto quando a falha é do Postgres e não há objeto SQL Server (207/208).
+# O ':' não cabe no nome de coluna/objeto extraído da mensagem do pymssql.
+MARCA_POSTGRES = "sigpmf:postgres"
+
+
+def _cadeia(exc: BaseException):
+    """A exceção e o erro do driver por baixo (SQLAlchemy .orig ou __cause__)."""
+    visto: set[int] = set()
+    atual: BaseException | None = exc
+    while atual is not None and id(atual) not in visto:
+        visto.add(id(atual))
+        yield atual
+        prox = getattr(atual, "orig", None)
+        if not isinstance(prox, BaseException):
+            causa = atual.__cause__
+            prox = causa if isinstance(causa, BaseException) else None
+        atual = prox
+
+
+def origem_driver(exc: BaseException) -> str | None:
+    """'postgres' se a cadeia é psycopg; 'sqlserver' se é pymssql; senão None."""
+    for e in _cadeia(exc):
+        mod = type(e).__module__ or ""
+        if mod == "psycopg" or mod.startswith("psycopg."):
+            return "postgres"
+        if mod == "pymssql" or mod.startswith("pymssql."):
+            return "sqlserver"
+    return None
+
+
+def _sqlstate(exc: BaseException) -> str | None:
+    for e in _cadeia(exc):
+        for nome in ("sqlstate", "pgcode"):
+            val = getattr(e, nome, None)
+            if isinstance(val, str) and len(val) == 5 and val.isalnum():
+                return val
+        diag = getattr(e, "diag", None)
+        if diag is not None:
+            val = getattr(diag, "sqlstate", None)
+            if isinstance(val, str) and len(val) == 5 and val.isalnum():
+                return val
+    return None
+
+
 def categoria(exc: BaseException) -> dict:
-    """{classe, numero, tabela, objeto, local} — seguro para gravar e mostrar."""
+    """{classe, numero, tabela, objeto, local, origem} — seguro para gravar e mostrar.
+
+    origem é 'postgres', 'sqlserver' ou None. No Postgres, numero recebe o SQLSTATE
+    quando ele é só dígitos (21000). O texto da exceção não entra: pode trazer valor de linha.
+    """
     tabela = None
     if isinstance(exc, FalhaLeitura):
         tabela, exc = exc.tabela, exc.original
-    args = getattr(exc, "args", ())
-    numero = args[0] if args and isinstance(args[0], int) and not isinstance(args[0], bool) else None
-    objeto = None
-    if numero in (207, 208):
-        m = _NOME.search(_texto(exc))
-        objeto = m.group(1) if m else None
+    origem = origem_driver(exc)
+    if origem == "postgres":
+        code = _sqlstate(exc)
+        numero = int(code) if code and code.isdigit() else None
+        objeto = None
+    else:
+        args = getattr(exc, "args", ())
+        numero = args[0] if args and isinstance(args[0], int) and not isinstance(args[0], bool) else None
+        objeto = None
+        if numero in (207, 208):
+            m = _NOME.search(_texto(exc))
+            objeto = m.group(1) if m else None
     tb = traceback.extract_tb(exc.__traceback__) if exc.__traceback__ else []
     local = None
     if tb:
         f = tb[-1]
         local = f"{os.path.basename(f.filename)}:{f.lineno} in {f.name}"[:200]
-    return {"classe": type(exc).__name__[:80], "numero": numero, "tabela": tabela, "objeto": objeto, "local": local}
+    return {"classe": type(exc).__name__[:80], "numero": numero, "tabela": tabela,
+            "objeto": objeto, "local": local, "origem": origem}
 
 
-def motivo(classe: str | None, numero: int | None, tabela: str | None, objeto: str | None) -> str:
-    """Texto curto em pt-BR para o card."""
+def motivo(classe: str | None, numero: int | None, tabela: str | None, objeto: str | None,
+           *, origem: str | None = None, etapa: str | None = None) -> str:
+    """Texto curto em pt-BR para o card. Sem valores de linha."""
+    if origem == "postgres" or objeto == MARCA_POSTGRES:
+        etapa_txt = f" (etapa {etapa})" if etapa in _ETAPAS else ""
+        return f"Erro no banco do SIGPMF{etapa_txt}."
     em = f" (tabela {tabela})" if tabela else ""
     if classe == "sem_tipo_documento":
         from app.connectors.gestaoescolar.consultas import MSG_SEM_TIPO_DOCUMENTO
