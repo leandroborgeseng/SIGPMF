@@ -7,6 +7,19 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 VERSION = "0.1.0"
 
 
+def _inteiro_ou_padrao(v, padrao: int, minimo: int, maximo: int) -> int:
+    """Inteiro dentro da faixa. Ausente, vazio, bool ou fora da faixa devolve o padrão (a app sobe)."""
+    if v is None or isinstance(v, bool) or (isinstance(v, str) and not v.strip()):
+        return padrao
+    try:
+        n = int(str(v).strip())
+    except (TypeError, ValueError):
+        return padrao
+    if n < minimo or n > maximo:
+        return padrao
+    return n
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -116,6 +129,14 @@ class Settings(BaseSettings):
     retencao_logs_dias: int = Field(90, alias="RETENCAO_LOGS_DIAS", ge=7, le=3650)
     # IN2: a incremental relê desde (maior data já gravada na bronze − margem), para não perder alterações tardias.
     carga_incremental_margem_h: int = Field(24, alias="CARGA_INCREMENTAL_MARGEM_H", ge=0, le=720)
+    # Conta corrente da dívida: a incremental diária lê só os últimos N dias de Data_Movimentacao.
+    # Valor ausente, vazio ou fora de 1..366 cai no padrão 7 (não impede a subida).
+    divida_cc_janela_dias: int = Field(7, alias="DIVIDA_CC_JANELA_DIAS")
+    # Backfill histórico: uma fatia por execução, com teto de horas (1..12, padrão 4) e de linhas.
+    divida_cc_historica_teto_h: int = Field(4, alias="DIVIDA_CC_HISTORICA_TETO_H")
+    divida_cc_historica_max_linhas: int = Field(500_000, alias="DIVIDA_CC_HISTORICA_MAX_LINHAS")
+    # Só "false"/"0"/"nao"/"off" desliga a fatia noturna. Ausente ou inválido mantém ligada.
+    divida_cc_historica_habilitada: bool = Field(True, alias="DIVIDA_CC_HISTORICA_HABILITADA")
     # Alerta de falha por e-mail (opcional: sem SMTP_HOST, só fica registrado na tela e na auditoria).
     smtp_host: str | None = Field(None, alias="SMTP_HOST")
     smtp_port: int = Field(587, alias="SMTP_PORT")
@@ -129,6 +150,30 @@ class Settings(BaseSettings):
     litellm_model: str | None = Field(None, alias="LITELLM_MODEL")
     litellm_api_key: SecretStr | None = Field(None, alias="LITELLM_API_KEY", repr=False)
     litellm_timeout_s: int = Field(30, alias="LITELLM_TIMEOUT_S", ge=5, le=120)
+
+    @field_validator("divida_cc_janela_dias", mode="before")
+    @classmethod
+    def _janela_divida(cls, v):
+        return _inteiro_ou_padrao(v, 7, 1, 366)
+
+    @field_validator("divida_cc_historica_teto_h", mode="before")
+    @classmethod
+    def _teto_historico_divida(cls, v):
+        return _inteiro_ou_padrao(v, 4, 1, 12)
+
+    @field_validator("divida_cc_historica_max_linhas", mode="before")
+    @classmethod
+    def _linhas_historico_divida(cls, v):
+        return _inteiro_ou_padrao(v, 500_000, 1, 5_000_000)
+
+    @field_validator("divida_cc_historica_habilitada", mode="before")
+    @classmethod
+    def _historica_divida_ligada(cls, v):
+        if v is None or (isinstance(v, str) and not str(v).strip()):
+            return True
+        if isinstance(v, bool):
+            return v
+        return str(v).strip().lower() not in {"0", "false", "nao", "não", "no", "off"}
 
     @field_validator("financeiro_exercicio_min", "ge_port", "litellm_base_url", "litellm_model", "litellm_api_key",
                      mode="before")

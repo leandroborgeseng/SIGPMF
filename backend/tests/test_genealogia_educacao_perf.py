@@ -222,7 +222,8 @@ def test_migracao_0053_so_altera_estatistica_e_indice(db):
     assert "autocommit_block" in texto and "CONCURRENTLY" in texto
     assert 'down_revision = "0052"' in texto and 'revision = "0053"' in texto
     assert "lower(dados->>'pes_id')" in texto
-    assert db.scalar(text("SELECT version_num FROM controle.alembic_version")) == "0053"
+    versao = db.scalar(text("SELECT version_num FROM controle.alembic_version"))
+    assert int(versao) >= 53
     alvo = db.scalar(text("""
         SELECT attstattarget FROM pg_attribute
          WHERE attrelid = 'bronze.registros'::regclass AND attname = 'tabela'

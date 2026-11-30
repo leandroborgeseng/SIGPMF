@@ -622,6 +622,26 @@ def completa_conector(conector: str, req: Request, u: Usuario = Depends(admin_au
     return ccomp.situacao(db, conector)
 
 
+@api.post("/conectores/{conector}/historica", status_code=202)
+def historica_conector(conector: str, req: Request, u: Usuario = Depends(admin_auditado), db: Session = Depends(get_db)):
+    """Backfill da conta corrente da dívida: uma fatia, retomável do checkpoint. Só admin, auditada."""
+    conector = _conector_completa(db, conector)
+    if conector != "divida":
+        raise HTTPException(404, "A carga histórica por fatia existe só para a dívida.")
+    audita(db, u.email, "carga_historica_solicitada", f"conector:{conector}", ip=_ip(req))
+    _recusa_pausada(db, u, req, conector, "completa", "carga_historica_negada")
+    try:
+        ex = ccomp.iniciar(db, u.email, conector, modo="historica")
+    except ccomp.Bloqueado as exc:
+        audita(db, u.email, "carga_historica_negada", f"conector:{conector}", {"motivo": str(exc)}, _ip(req))
+        raise HTTPException(409, str(exc)) from None
+    except cc.Conflito as exc:
+        audita(db, u.email, "carga_historica_conflito", f"conector:{conector}", ip=_ip(req))
+        raise HTTPException(409, str(exc)) from None
+    audita(db, u.email, "carga_historica_iniciada", f"execucao:{ex.id}", {"conector": conector}, _ip(req))
+    return ccomp.situacao(db, conector)
+
+
 @api.get("/conectores/{conector}/completa/quarentena")
 def completa_quarentena(conector: str, u: Usuario = Depends(admin_auditado), db: Session = Depends(get_db)):
     """CC9.2: linhas em quarentena (chave nula), só admin, sem valores da linha."""

@@ -364,7 +364,8 @@ class SqlServerConnector:
         return " WHERE (" + " OR ".join(termos) + ")", tuple(params)
 
     def montar_pagina_alinhada(self, politica, tabela: str, ordem: tuple[str, ...], limite: int,
-                               ultima: tuple | None = None, desde: tuple[str, Any] | None = None) -> tuple[str, tuple]:
+                               ultima: tuple | None = None, desde: tuple[str, Any] | None = None,
+                               ate: tuple[str, Any] | None = None) -> tuple[str, tuple]:
         """Página cuja ordem é a PK clustered.
 
         Sem cursor: TOP + ORDER BY na ordem da PK (scan ordenado limitado; sem Sort e sem IS NOT NULL).
@@ -372,7 +373,8 @@ class SqlServerConnector:
         Em T-SQL, ORDER BY só vale no fim do conjunto ou dentro de subconsulta/CTE que tenha TOP ou OFFSET.
         Cada ramo é `SELECT colunas FROM (SELECT TOP (n) ... ORDER BY <sufixo>) AS [ramoN]`. O UNION ALL
         não tem ORDER BY. O SELECT externo limita e ordena no máximo 5 × o lote.
-        A janela incremental só entra na primeira página, e só se o campo for a primeira coluna da PK.
+        A janela incremental (`desde`) só entra na primeira página, e só se o campo for a primeira coluna da PK.
+        O teto da fatia (`ate`, exclusivo) entra em toda página, no mesmo campo, para o backfill mensal.
         """
         cols = list(politica.colunas_select(tabela))
         fora = [c for c in ordem if c not in cols]
@@ -389,6 +391,18 @@ class SqlServerConnector:
         ordem_sql = ", ".join(_ident(c) for c in ordem)
         recorte = _recorte(politica, tabela)
         tipos = _tipos_keyset(politica, tabela)
+
+        def _predicado_ate() -> tuple[str, Any] | None:
+            if ate is None:
+                return None
+            campo_ate, valor_ate = ate
+            if campo_ate not in cols:
+                raise TabelaRecusada("Teto da fatia fora das colunas da política.")
+            if campo_ate != ordem[0]:
+                raise TabelaRecusada(
+                    "O teto da fatia da paginação alinhada à PK tem de ser a primeira coluna da chave.")
+            return _cmp_pk(campo_ate, "<", tipos), _valor_pk(campo_ate, valor_ate, tipos)
+
         if ultima is None:
             where, params = [], []
             if desde is not None:
@@ -400,11 +414,16 @@ class SqlServerConnector:
                         "A janela incremental da paginação alinhada à PK tem de ser a primeira coluna da chave.")
                 where.append(_cmp_pk(campo, ">=", tipos))
                 params.append(_valor_pk(campo, valor, tipos))
+            teto = _predicado_ate()
+            if teto is not None:
+                where.append(teto[0])
+                params.append(teto[1])
             if recorte:
                 where.append(recorte)
             clausula = (" WHERE " + " AND ".join(where)) if where else ""
             sql = f"SELECT TOP ({int(limite)}) {lista} FROM {origem}{clausula} ORDER BY {ordem_sql}"
             return garante_somente_leitura(sql), tuple(params)
+        teto = _predicado_ate()
         ramos, params = [], []
         for i in range(len(ordem) - 1, -1, -1):
             partes = []
@@ -413,6 +432,9 @@ class SqlServerConnector:
                 params.append(_valor_pk(c, v, tipos))
             partes.append(_cmp_pk(ordem[i], ">", tipos))
             params.append(_valor_pk(ordem[i], ultima[i], tipos))
+            if teto is not None:
+                partes.append(teto[0])
+                params.append(teto[1])
             if recorte:
                 partes.append(recorte)
             ramo_ordem = ", ".join(_ident(c) for c in ordem[i:])
@@ -569,9 +591,12 @@ class SqlServerConnector:
         return int(r[0][0]) if r else 0
 
     def ler_pagina(self, conn, tabela: str, politica, ordem: tuple[str, ...], ultima: tuple | None,
-                   limite: int, desde: tuple[str, Any] | None = None, alinhada: bool = False) -> list[dict]:
-        montar = self.montar_pagina_alinhada if alinhada else self.montar_pagina
-        sql, params = montar(politica, tabela, ordem, limite, ultima, desde=desde)
+                   limite: int, desde: tuple[str, Any] | None = None, alinhada: bool = False,
+                   ate: tuple[str, Any] | None = None) -> list[dict]:
+        if alinhada:
+            sql, params = self.montar_pagina_alinhada(politica, tabela, ordem, limite, ultima, desde=desde, ate=ate)
+        else:
+            sql, params = self.montar_pagina(politica, tabela, ordem, limite, ultima, desde=desde)
         return executa_somente_leitura(conn, sql, params or None, limite=limite)
 
     def ler_amostra(self, tabela: str, politica, campo_incremental: str | None = None,

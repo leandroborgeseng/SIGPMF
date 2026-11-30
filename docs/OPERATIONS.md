@@ -99,6 +99,7 @@ Escopo: admin e vínculo `TODAS` veem tudo o que a regra do domínio libera. Nos
   − `CARGA_INCREMENTAL_MARGEM_H`). Tabela sem campo incremental na política, ou sem histórico, é lida por inteiro.
   Não verifica de novo a unicidade da chave nem atualiza checkpoints (isso é da completa). Exclusões na origem só
   aparecem numa completa manual (ADMIN) enquanto a conferência leve por PK/hash (IN5/IN7) não entra.
+  `Divida_Conta_Corrente` é a exceção: a incremental diária não segue essa marca. Ver a seção seguinte.
 - **Saúde**: `Unidades`, `Aux_Vacina` e `Aux_Especialidades` não têm coluna de data e são relidas inteiras em toda
   incremental (dimensões pequenas; hash evita gravar o que não mudou).
 - **SIL**: a API não tem data; toda execução lê tudo e a bronze só grava a linha cujo hash mudou (exceção ao IN2).
@@ -121,6 +122,45 @@ Escopo: admin e vínculo `TODAS` veem tudo o que a regra do domínio libera. Nos
   reconstrução bem-sucedida (`controle.camadas_estado`). Igual = reconstrução pulada ("Nada mudou nas entradas da prata
   e do ouro"). A reconciliação da carga completa roda do mesmo jeito. "Retomar prata e ouro" sempre reconstrói.
 - Um deploy que muda as regras (correlação, mapeamentos, ouro) muda o hash e força a próxima reconstrução.
+
+## Dívida — conta corrente (janela diária e backfill)
+
+A `dbo.Divida_Conta_Corrente` tem dezenas de milhões de linhas. A incremental antiga usava
+`max(bronze.atualizado_origem_em) − CARGA_INCREMENTAL_MARGEM_H`. Com a bronze vazia (ou parada em 2020),
+isso relia o arquivo desde 1995, passava de 20 h, a agenda ficava `demorada` e uma queda `20047` marcava `falha`.
+A tabela `Divida` (campo `DT_CALCULO`) não entra nesta regra.
+
+- **Incremental diária** (agenda `divida`, sempre incremental, mesmo na primeira vez e com `AGENDA_COMPLETA_DIAS` > 0):
+  lê só `Data_Movimentacao >=` meia-noite no fuso `AGENDA_FUSO` de hoje menos `DIVIDA_CC_JANELA_DIAS` (padrão 7;
+  vazio, não numérico ou fora de 1..366 volta para 7 e o backend sobe). Nunca lê além da janela, mesmo com a bronze
+  vazia ou antiga. Se ainda há lacuna antes da janela, o log da execução traz um `WARN` (“não relê o histórico” /
+  “encaminhada à carga histórica”) e o checkpoint ganha `backfill.encaminhada_em`. A leitura da janela segue.
+- **Carga histórica** (modo `historica`): uma fatia por execução, o mês de `Data_Movimentacao` ou o que vier antes,
+  `DIVIDA_CC_HISTORICA_TETO_H` (padrão 4, faixa 1..12) ou `DIVIDA_CC_HISTORICA_MAX_LINHAS` (padrão 500000, faixa
+  1..5000000). Não entra na janela da incremental (o teto da página é exclusivo). O cursor (data + chave do keyset v2)
+  fica em `controle.checkpoints_carga.backfill` e em `ultima_chave`. Nada é zerado e não há `DELETE` na bronze.
+  O ponto de partida é o mais adiantado entre esse cursor e o maior keyset já gravado na bronze *antes* da janela
+  (em produção, perto de 2020-08). Mês vazio avança na mesma execução, dentro do teto de horas. Mês com linha para
+  a execução em `parcial`; a próxima continua do checkpoint. `DIVIDA_CC_HISTORICA_HABILITADA=false` (também `0`,
+  `nao`, `não`, `no`, `off`) desliga a fatia noturna.
+- **Agenda**: a incremental roda primeiro e o status do agendamento é o dela (`sucesso`, não `demorada`).
+  Se ainda há lacuna, a histórica começa na mesma noite, com o teto de horas, e **não** muda o status da agenda.
+  Se a incremental do dia seguinte encontrar a histórica ainda `em_andamento`, grava `controle.parametros`
+  (`divida_cc_ceder`) e a histórica para no lote seguinte como `parcial`, soltando a trava. A agenda não espera 20 h.
+  `POST /api/conectores/divida/completa` continua sendo a leitura inteira (keyset, sem a janela) e não deve ser usada
+  enquanto o backfill estiver aberto. Para uma fatia manual: `POST /api/conectores/divida/historica` (admin, 202).
+  Retomar é iniciar de novo: o checkpoint é da tabela, não da execução.
+- **Queda 20047** no meio da leitura da conta corrente (incremental ou histórica): a mesma página é tentada de novo,
+  com a conexão reaberta, no máximo 3 vezes. No log: “tentativa i de 3”. Esgotadas, a execução fica `pausada`
+  (`pausa_motivo=queda_origem_20047`), não `falha`. O que já entrou permanece. Outro erro continua `falha`.
+- **Prata e ouro** (~3 h, globais) **não** rodam em fatia parcial. Rodam uma vez na execução histórica que alcança
+  a janela (se a assinatura da bronze não mudou, a reconstrução é pulada). A incremental diária, que roda antes,
+  reconstrói se a bronze da janela mudou. No meio do backfill, o refresh manual segue
+  `POST /api/conectores/divida/completa/camadas-parcial`.
+- **Acompanhar**: Monitor de cargas. A histórica mostra tipo “Carga histórica” e status `parcial` enquanto o buraco
+  existir; `sucesso` quando `backfill.concluido` fica verdadeiro. O `WARN` da incremental confirma que a lacuna foi
+  encaminhada. Não há `COUNT(*)` na origem desta tabela (a PK vem do catálogo; a agenda recebe assinatura
+  indisponível e não pula a dívida por isso).
 
 ## Tributário (onda 2, TR1–TR8)
 - Conectores `iptu` (Cadastro, Cadastro_Possuidor), `divida` (Divida) e `financeiro` (Financeiro_Exercicio, com recorte

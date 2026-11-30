@@ -30,15 +30,16 @@ class OrigemAgenda(Origem):
         super().__init__(sistema)
         self.assinaturas, self.falhar_assinatura, self.desdes, self._filtro = 0, False, [], None
 
-    def ler_pagina(self, conn, tabela, politica, ordem, ultima, limite, desde=None):
+    def ler_pagina(self, conn, tabela, politica, ordem, ultima, limite, desde=None, alinhada=False, ate=None):
         """IN2: com `desde`, a página usa o SQL real com o filtro e a origem sintética aplica o mesmo filtro."""
         self.desdes.append((tabela, desde))
-        if desde is not None:
+        if desde is not None and not alinhada:
             sql, params = self.montar_pagina(politica, tabela, ordem, limite, ultima, desde=desde)
             assert f"[{desde[0]}] >= %s" in sql and params[-1] == desde[1]
         self._filtro = desde
         try:
-            return super().ler_pagina(conn, tabela, politica, ordem, ultima, limite)
+            return super().ler_pagina(conn, tabela, politica, ordem, ultima, limite, desde=desde,
+                                      alinhada=alinhada, ate=ate)
         finally:
             self._filtro = None
 

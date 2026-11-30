@@ -32,7 +32,7 @@ export function classeStatus(s: string | null): string {
 }
 export const EDUCACAO = 'educacao'
 export const STATUS_EXEC: Record<string, string> = { sucesso: 'Concluída', falha: 'Falhou', parcial: 'Parcial', em_andamento: 'Em andamento', sem_novidades: 'Sem novidades' }
-export const MODO: Record<string, string> = { completa: 'Completa', incremental: 'Incremental' }
+export const MODO: Record<string, string> = { completa: 'Completa', incremental: 'Incremental', historica: 'Histórica' }
 const ETAPA: Record<string, string> = { leitura: 'Lendo da origem', prata: 'Tratando (prata)', ouro: 'Unificando cidadãos (ouro)' }
 const hora = (iso: string | null) => iso
   ? new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso))

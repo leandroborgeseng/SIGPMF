@@ -130,7 +130,10 @@ def devido(ag: Agendamento, agora: datetime, ini: int, fim: int) -> bool:
 def modo_da_vez(ag: Agendamento, agora: datetime) -> str:
     """IN6/R3: a primeira execução (sem `ultima_completa_em`) é sempre completa, mesmo com AGENDA_COMPLETA_DIAS=0.
     Depois: 0 (padrão) -> sempre incremental; N > 0 -> completa a cada N dias, incremental no resto.
-    A educação (gestaoescolar) não passa por aqui: continua sempre incremental."""
+    A educação (gestaoescolar) não passa por aqui: continua sempre incremental.
+    A dívida também fica sempre na incremental diária: a conta corrente histórica não entra neste modo."""
+    if ag.conector == "divida":
+        return "incremental"
     ultima = _utc(ag.ultima_completa_em)
     if ultima is None:
         return "completa"
@@ -556,6 +559,9 @@ def executar(db: Session, ag: Agendamento, agora: datetime | None = None, leitor
             return _encerra(db, ag, "sem_mudanca", f"A origem de {nome} não mudou desde a última carga: nada foi lido.",
                             agora, resolvido=True)
     modo = modo_da_vez(ag, agora)
+    if conector == "divida":
+        from app.services import carga_divida_cc as dcc
+        dcc.ceder_historica(db)
     try:
         ex = ccomp.iniciar(db, USUARIO, conector, modo=modo)
     except ccomp.Bloqueado as exc:
@@ -581,6 +587,9 @@ def executar(db: Session, ag: Agendamento, agora: datetime | None = None, leitor
         ag.assinatura_origem = assin
         if modo == "completa":
             ag.ultima_completa_em = agora
+        if conector == "divida":
+            db.commit()  # a fatia histórica dá expire_all; a assinatura da incremental já precisa estar gravada
+            _historica_divida(db, ag, agora, leitor, parar)
         return _encerra(db, ag, "sucesso", f"Carga {modo} de {nome} concluída: {ex.lidos} lidas, "
                                            f"{(ex.novos or 0) + (ex.atualizados or 0)} gravadas"
                                            + (" (prata e ouro mantidos: nada mudou)." if ccomp.MSG_CAMADAS_MANTIDAS in (ex.mensagem or "")
@@ -590,6 +599,37 @@ def executar(db: Session, ag: Agendamento, agora: datetime | None = None, leitor
                         resolvido=True)
     return _encerra(db, ag, ex.status if ex.status in STATUS_TEXTO else "falha",
                     ex.mensagem or f"Carga de {nome} terminou como {ex.status}.", agora, resolvido=False)
+
+
+def _historica_divida(db: Session, ag: Agendamento, agora: datetime, leitor, parar) -> None:
+    """Fatia noturna da conta corrente, depois da incremental. Não altera o status da agenda.
+
+    A incremental já terminou e gravou sucesso. A histórica para no teto de horas/linhas ou no fim do mês
+    e solta a trava. Se passar do teto, a agenda não fica `demorada` e a incremental do dia seguinte não espera.
+    """
+    from app.services import carga_divida_cc as dcc
+    if not dcc.historica_habilitada() or not dcc.pendente(db, agora):
+        log.info("divida_historica sem lacuna antes da janela")
+        return
+    try:
+        ex = ccomp.iniciar(db, USUARIO, "divida", modo="historica")
+    except (ccomp.Bloqueado, cc.Conflito) as exc:
+        log.warning("divida_historica nao iniciou: %s", type(exc).__name__)
+        return
+    except Exception as exc:  # noqa: BLE001 - a incremental do dia já ficou registrada
+        log.warning("divida_historica nao iniciou: %s", type(exc).__name__)
+        db.rollback()
+        return
+    ag_id = ag.id
+    db.commit()
+    vista = dcc.esperar(db, ex.id, (dcc.teto_horas() + 4) * 3600, parar)
+    db.expire_all()
+    ag = db.get(Agendamento, ag_id) or ag
+    status = vista.status if vista is not None else "ausente"
+    log.info("divida_historica execucao_id=%s status=%s", ex.id, status)
+    if vista is not None and vista.status == "em_andamento":
+        dcc.ceder_historica(db, timeout_s=30)
+    _ = leitor
 
 
 def ciclo(db: Session, agora: datetime | None = None, leitores: dict | None = None, esperar=aguardar,
