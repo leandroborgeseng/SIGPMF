@@ -27,6 +27,42 @@ from sqlalchemy.orm import Session
 
 log = logging.getLogger(__name__)
 
+
+def _exec(db: Session, sql: str, params: dict | None = None) -> None:
+    db.execute(text(sql), params or {})
+
+
+def _passo(db: Session, nome: str, sql: str, params: dict | None = None) -> None:
+    """Roda um INSERT e registra só o nome do passo, a quantidade de linhas e o tempo.
+
+    O log não leva SQL, parâmetros nem qualquer valor de pessoa.
+    """
+    t0 = time.perf_counter()
+    res = db.execute(text(sql), params or {})
+    log.info(
+        "genealogia passo=%s linhas=%s segundos=%.3f",
+        nome,
+        res.rowcount,
+        time.perf_counter() - t0,
+    )
+
+
+def _mede(nome: str, fn) -> None:
+    """Tempo de um passo cujo SQL fica intocado (pessoas, vínculo fraco, Senior)."""
+    t0 = time.perf_counter()
+    fn()
+    log.info("genealogia passo=%s segundos=%.3f", nome, time.perf_counter() - t0)
+
+
+def _nestloop(db: Session, ligado: bool) -> None:
+    """Nested loop só fica desligado no INSERT que junta por igualdade.
+
+    SET LOCAL vale até o fim da transação; ligar de novo devolve o padrão
+    para os passos seguintes (vínculo fraco) na mesma transação.
+    """
+    db.execute(text("SET LOCAL enable_nestloop = on" if ligado else "SET LOCAL enable_nestloop = off"))
+
+
 _EXATA = """
 WITH textos AS (
   /*TEXTOS*/
@@ -310,6 +346,186 @@ def _pessoas(db: Session, geracao: int) -> None:
     """), {"g": geracao})
 
 
+# Filiação EDUCACAO: a bronze não entra no join. doc e filiacao são temporárias,
+# com lower(pes_id) já em coluna, para o join ser igualdade (hash) e não filtro.
+_CREATE_DOC = """
+CREATE TEMP TABLE doc (
+  pes_id text PRIMARY KEY,
+  cpf text NOT NULL
+) ON COMMIT DROP
+"""
+
+_INSERT_DOC = """
+INSERT INTO doc (pes_id, cpf)
+SELECT DISTINCT ON (pes_id) pes_id, cpf
+  FROM (
+    SELECT lower(d.dados->>'pes_id') AS pes_id,
+           gold.cpf_valido_digitos(d.dados->>'psd_numero') AS cpf
+      FROM (
+        SELECT DISTINCT ON (id_origem) dados
+          FROM bronze.registros
+         WHERE sistema_origem = 'CORESSO'
+           AND tabela = 'PES_PessoaDocumento'
+           AND quarentena IS NULL
+         ORDER BY id_origem, id DESC
+      ) d
+     WHERE (
+       CASE WHEN d.dados->>'tdo_classe' ~ '^-?[0-9]+$' THEN (d.dados->>'tdo_classe')::int
+            WHEN d.dados->>'tdo_classificacao' ~ '^-?[0-9]+$' THEN (d.dados->>'tdo_classificacao')::int
+       END
+     ) = 1
+  ) x
+ WHERE cpf IS NOT NULL
+   AND pes_id <> ''
+ ORDER BY pes_id, cpf
+"""
+
+_CREATE_FILIACAO = """
+CREATE TEMP TABLE filiacao (
+  pes_id_filho text NOT NULL,
+  pes_id_pai text NOT NULL,
+  parentesco text NOT NULL,
+  criterio text NOT NULL,
+  atualizado_origem_em timestamptz
+) ON COMMIT DROP
+"""
+
+_INSERT_FILIACAO = """
+INSERT INTO filiacao (pes_id_filho, pes_id_pai, parentesco, criterio, atualizado_origem_em)
+SELECT lower(u.dados->>'pes_id') AS pes_id_filho,
+       lower(lig.pes_id) AS pes_id_pai,
+       lig.parentesco,
+       lig.criterio,
+       u.atualizado_origem_em
+  FROM (
+    SELECT DISTINCT ON (id_origem) dados, atualizado_origem_em
+      FROM bronze.registros
+     WHERE sistema_origem = 'CORESSO'
+       AND tabela = 'PES_Pessoa'
+       AND quarentena IS NULL
+     ORDER BY id_origem, id DESC
+  ) u
+ CROSS JOIN LATERAL (
+    VALUES
+      ('mãe', u.dados->>'pes_idFiliacaoMae', 'pes_idFiliacaoMae'),
+      ('pai', u.dados->>'pes_idFiliacaoPai', 'pes_idFiliacaoPai')
+ ) AS lig(parentesco, pes_id, criterio)
+ WHERE COALESCE(u.dados->>'pes_id', '') <> ''
+   AND COALESCE(lig.pes_id, '') <> ''
+"""
+
+SQL_ARESTA_FILIACAO = """
+INSERT INTO gold.genealogia_arestas (
+  origem, destino, sentido, parentesco, forca, confianca, base, criterio, fonte_atualizado_em, ativo, geracao)
+SELECT DISTINCT ON (origem, destino, base, sentido, parentesco, forca)
+       origem, destino, sentido, parentesco, forca, confianca, base, criterio, fonte_atualizado_em, true, :g
+  FROM (
+    SELECT ifilho.cidadao_id AS origem,
+           ipai.cidadao_id AS destino,
+           'EDUCACAO'::text AS base,
+           'ascendente'::text AS sentido,
+           f.parentesco,
+           'forte'::text AS forca,
+           1.0::numeric AS confianca,
+           f.criterio,
+           f.atualizado_origem_em AS fonte_atualizado_em
+      FROM filiacao f
+      JOIN doc doc_filho ON doc_filho.pes_id = f.pes_id_filho
+      JOIN doc doc_pai ON doc_pai.pes_id = f.pes_id_pai
+      JOIN silver.identificadores ifilho ON ifilho.tipo = 'cpf' AND ifilho.valor = doc_filho.cpf
+      JOIN silver.identificadores ipai ON ipai.tipo = 'cpf' AND ipai.valor = doc_pai.cpf
+     WHERE ifilho.cidadao_id <> ipai.cidadao_id
+  ) q
+ ORDER BY origem, destino, base, sentido, parentesco, forca
+ON CONFLICT ON CONSTRAINT uq_gold_genealogia_aresta DO UPDATE SET
+  confianca = EXCLUDED.confianca, criterio = EXCLUDED.criterio,
+  fonte_atualizado_em = EXCLUDED.fonte_atualizado_em, ativo = true, geracao = EXCLUDED.geracao
+"""
+
+_CREATE_RESP = """
+CREATE TEMP TABLE resp (
+  cidadao_aluno text NOT NULL,
+  cpf text NOT NULL,
+  sentido text NOT NULL,
+  parentesco text NOT NULL,
+  atualizado_em timestamptz
+) ON COMMIT DROP
+"""
+
+_INSERT_RESP = """
+INSERT INTO resp (cidadao_aluno, cpf, sentido, parentesco, atualizado_em)
+SELECT a.cidadao_id, calc.cpf, papel.sentido, papel.parentesco, a.atualizado_em
+  FROM silver.escola_responsaveis r
+  JOIN silver.escola_alunos a ON a.alu_id = r.alu_id
+ CROSS JOIN LATERAL (
+    SELECT gold.cpf_valido_digitos(r.cpf) AS cpf
+ ) calc
+ CROSS JOIN LATERAL (
+    SELECT CASE
+             WHEN r.tra_id = 1
+               OR gold.nome_norm(r.tipo) LIKE '%MAE%'
+               OR gold.nome_norm(r.tipo) LIKE '%PAI%'
+               OR gold.nome_norm(r.tipo) LIKE '%FILIAC%'
+             THEN 'ascendente' ELSE 'outro' END AS sentido,
+           left(COALESCE(NULLIF(btrim(r.tipo), ''),
+             CASE WHEN r.tra_id = 1
+                    OR gold.nome_norm(r.tipo) LIKE '%MAE%'
+                    OR gold.nome_norm(r.tipo) LIKE '%PAI%'
+                    OR gold.nome_norm(r.tipo) LIKE '%FILIAC%'
+                  THEN 'mãe/pai' ELSE 'responsável' END), 80) AS parentesco
+ ) papel
+ WHERE r.excluido IS FALSE
+   AND a.cidadao_id IS NOT NULL
+   AND calc.cpf IS NOT NULL
+"""
+
+SQL_ARESTA_RESP = """
+INSERT INTO gold.genealogia_arestas (
+  origem, destino, sentido, parentesco, forca, confianca, base, criterio, fonte_atualizado_em, ativo, geracao)
+SELECT DISTINCT ON (origem, destino, base, sentido, parentesco, forca)
+       origem, destino, sentido, parentesco, forca, confianca, base, criterio, fonte_atualizado_em, true, :g
+  FROM (
+    SELECT r.cidadao_aluno AS origem,
+           i.cidadao_id AS destino,
+           'EDUCACAO'::text AS base,
+           r.sentido,
+           r.parentesco,
+           'forte'::text AS forca,
+           1.0::numeric AS confianca,
+           'CPF do responsável (ACA_AlunoResponsavel)'::text AS criterio,
+           r.atualizado_em AS fonte_atualizado_em
+      FROM resp r
+      JOIN silver.identificadores i ON i.tipo = 'cpf' AND i.valor = r.cpf
+     WHERE r.cidadao_aluno <> i.cidadao_id
+  ) q
+ ORDER BY origem, destino, base, sentido, parentesco, forca
+ON CONFLICT ON CONSTRAINT uq_gold_genealogia_aresta DO UPDATE SET
+  confianca = EXCLUDED.confianca, criterio = EXCLUDED.criterio,
+  fonte_atualizado_em = EXCLUDED.fonte_atualizado_em, ativo = true, geracao = EXCLUDED.geracao
+"""
+
+
+def _prepara_doc(db: Session) -> None:
+    _exec(db, "DROP TABLE IF EXISTS pg_temp.doc")
+    _exec(db, _CREATE_DOC)
+    _passo(db, "educacao_doc", _INSERT_DOC)
+    _exec(db, "ANALYZE doc")
+
+
+def _prepara_filiacao(db: Session) -> None:
+    _exec(db, "DROP TABLE IF EXISTS pg_temp.filiacao")
+    _exec(db, _CREATE_FILIACAO)
+    _passo(db, "educacao_filiacao_temp", _INSERT_FILIACAO)
+    _exec(db, "ANALYZE filiacao")
+
+
+def _prepara_resp(db: Session) -> None:
+    _exec(db, "DROP TABLE IF EXISTS pg_temp.resp")
+    _exec(db, _CREATE_RESP)
+    _passo(db, "educacao_resp_temp", _INSERT_RESP)
+    _exec(db, "ANALYZE resp")
+
+
 def _fortes(db: Session, geracao: int) -> None:
     db.execute(text("""
         INSERT INTO gold.genealogia_arestas (
@@ -327,102 +543,15 @@ def _fortes(db: Session, geracao: int) -> None:
           confianca = EXCLUDED.confianca, criterio = EXCLUDED.criterio,
           fonte_atualizado_em = EXCLUDED.fonte_atualizado_em, ativo = true, geracao = EXCLUDED.geracao
     """), {"g": geracao})
-    db.execute(text("""
-        INSERT INTO gold.genealogia_arestas (
-          origem, destino, sentido, parentesco, forca, confianca, base, criterio, fonte_atualizado_em, ativo, geracao)
-        SELECT DISTINCT ON (filho.cidadao_id, pai.cidadao_id, parentesco)
-               filho.cidadao_id, pai.cidadao_id, 'ascendente', parentesco, 'forte', 1.0, 'EDUCACAO',
-               criterio, filho.atualizado_origem_em, true, :g
-          FROM (
-            SELECT lower(dados->>'pes_id') AS pes_id, dados, atualizado_origem_em
-              FROM (
-                SELECT DISTINCT ON (id_origem) dados, atualizado_origem_em
-                  FROM bronze.registros
-                 WHERE sistema_origem = 'CORESSO' AND tabela = 'PES_Pessoa' AND quarentena IS NULL
-                 ORDER BY id_origem, id DESC
-              ) u
-             WHERE COALESCE(dados->>'pes_id', '') <> ''
-          ) filho_raw
-          JOIN (
-            SELECT DISTINCT ON (pes_id) pes_id, cpf
-              FROM (
-                SELECT lower(dados->>'pes_id') AS pes_id, gold.cpf_valido_digitos(dados->>'psd_numero') AS cpf
-                  FROM (
-                    SELECT DISTINCT ON (id_origem) dados
-                      FROM bronze.registros
-                     WHERE sistema_origem = 'CORESSO' AND tabela = 'PES_PessoaDocumento' AND quarentena IS NULL
-                     ORDER BY id_origem, id DESC
-                  ) d
-                 WHERE (
-                   CASE WHEN dados->>'tdo_classe' ~ '^-?[0-9]+$' THEN (dados->>'tdo_classe')::int
-                        WHEN dados->>'tdo_classificacao' ~ '^-?[0-9]+$' THEN (dados->>'tdo_classificacao')::int
-                   END) = 1
-              ) x
-             WHERE cpf IS NOT NULL
-             ORDER BY pes_id, cpf
-          ) doc_filho ON doc_filho.pes_id = filho_raw.pes_id
-          JOIN silver.identificadores ifilho ON ifilho.tipo = 'cpf' AND ifilho.valor = doc_filho.cpf
-          JOIN LATERAL (SELECT filho_raw.pes_id, ifilho.cidadao_id, filho_raw.atualizado_origem_em, filho_raw.dados) filho ON true
-          JOIN (
-            SELECT campo, parentesco, criterio FROM (VALUES
-              ('pes_idFiliacaoMae', 'mãe', 'pes_idFiliacaoMae'),
-              ('pes_idFiliacaoPai', 'pai', 'pes_idFiliacaoPai')
-            ) v(campo, parentesco, criterio)
-          ) lig ON COALESCE(filho.dados->>lig.campo, '') <> ''
-          JOIN (
-            SELECT DISTINCT ON (pes_id) pes_id, cpf FROM (
-              SELECT lower(dados->>'pes_id') AS pes_id, gold.cpf_valido_digitos(dados->>'psd_numero') AS cpf
-                FROM (
-                  SELECT DISTINCT ON (id_origem) dados
-                    FROM bronze.registros
-                   WHERE sistema_origem = 'CORESSO' AND tabela = 'PES_PessoaDocumento' AND quarentena IS NULL
-                   ORDER BY id_origem, id DESC
-                ) d
-               WHERE (
-                 CASE WHEN dados->>'tdo_classe' ~ '^-?[0-9]+$' THEN (dados->>'tdo_classe')::int
-                      WHEN dados->>'tdo_classificacao' ~ '^-?[0-9]+$' THEN (dados->>'tdo_classificacao')::int
-                 END) = 1
-            ) x WHERE cpf IS NOT NULL
-            ORDER BY pes_id, cpf
-          ) doc_pai ON doc_pai.pes_id = lower(filho.dados->>lig.campo)
-          JOIN silver.identificadores ipai ON ipai.tipo = 'cpf' AND ipai.valor = doc_pai.cpf
-          JOIN LATERAL (SELECT ipai.cidadao_id) pai ON pai.cidadao_id <> filho.cidadao_id
-         ORDER BY filho.cidadao_id, pai.cidadao_id, parentesco
-        ON CONFLICT ON CONSTRAINT uq_gold_genealogia_aresta DO UPDATE SET
-          confianca = EXCLUDED.confianca, criterio = EXCLUDED.criterio,
-          fonte_atualizado_em = EXCLUDED.fonte_atualizado_em, ativo = true, geracao = EXCLUDED.geracao
-    """), {"g": geracao})
-    db.execute(text("""
-        INSERT INTO gold.genealogia_arestas (
-          origem, destino, sentido, parentesco, forca, confianca, base, criterio, fonte_atualizado_em, ativo, geracao)
-        SELECT DISTINCT ON (a.cidadao_id, i.cidadao_id, sentido, parentesco)
-               a.cidadao_id, i.cidadao_id, sentido, parentesco, 'forte', 1.0, 'EDUCACAO',
-               'CPF do responsável (ACA_AlunoResponsavel)', a.atualizado_em, true, :g
-          FROM silver.escola_responsaveis r
-          JOIN silver.escola_alunos a ON a.alu_id = r.alu_id
-          JOIN silver.identificadores i ON i.tipo = 'cpf' AND i.valor = gold.cpf_valido_digitos(r.cpf)
-          JOIN LATERAL (
-            SELECT CASE
-                     WHEN r.tra_id = 1
-                       OR gold.nome_norm(r.tipo) LIKE '%MAE%'
-                       OR gold.nome_norm(r.tipo) LIKE '%PAI%'
-                       OR gold.nome_norm(r.tipo) LIKE '%FILIAC%'
-                     THEN 'ascendente' ELSE 'outro' END AS sentido,
-                   left(COALESCE(NULLIF(btrim(r.tipo), ''),
-                     CASE WHEN r.tra_id = 1
-                            OR gold.nome_norm(r.tipo) LIKE '%MAE%'
-                            OR gold.nome_norm(r.tipo) LIKE '%PAI%'
-                            OR gold.nome_norm(r.tipo) LIKE '%FILIAC%'
-                          THEN 'mãe/pai' ELSE 'responsável' END), 80) AS parentesco
-          ) papel ON true
-         WHERE r.excluido IS FALSE
-           AND a.cidadao_id IS NOT NULL
-           AND a.cidadao_id <> i.cidadao_id
-         ORDER BY a.cidadao_id, i.cidadao_id, sentido, parentesco
-        ON CONFLICT ON CONSTRAINT uq_gold_genealogia_aresta DO UPDATE SET
-          confianca = EXCLUDED.confianca, criterio = EXCLUDED.criterio,
-          fonte_atualizado_em = EXCLUDED.fonte_atualizado_em, ativo = true, geracao = EXCLUDED.geracao
-    """), {"g": geracao})
+    _prepara_doc(db)
+    _prepara_filiacao(db)
+    _nestloop(db, False)
+    _passo(db, "forte_educacao_filiacao", SQL_ARESTA_FILIACAO, {"g": geracao})
+    _nestloop(db, True)
+    _prepara_resp(db)
+    _nestloop(db, False)
+    _passo(db, "forte_educacao_responsavel", SQL_ARESTA_RESP, {"g": geracao})
+    _nestloop(db, True)
 
 
 def _fracas(db: Session, geracao: int, trgm: bool) -> None:
@@ -445,9 +574,9 @@ def materializar(db: Session) -> dict:
     inicio = time.perf_counter()
     trgm = _tem_trgm(db)
     geracao = _geracao(db)
-    _pessoas(db, geracao)
-    _fortes(db, geracao)
-    _fracas(db, geracao, trgm)
+    _mede("pessoas", lambda: _pessoas(db, geracao))
+    _mede("fortes", lambda: _fortes(db, geracao))
+    _mede("fracas", lambda: _fracas(db, geracao, trgm))
     arestas = int(db.scalar(text("SELECT count(*) FROM gold.genealogia_arestas WHERE geracao = :g"), {"g": geracao}) or 0)
     pessoas = int(db.scalar(text("SELECT count(*) FROM gold.genealogia_pessoas WHERE geracao = :g"), {"g": geracao}) or 0)
     segundos = round(time.perf_counter() - inicio, 3)
