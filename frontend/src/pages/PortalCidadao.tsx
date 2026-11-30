@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth'
 import MinhaFicha, { fichaDemonstracao, type FichaVista, type Leitura } from '../portal/MinhaFicha'
+import '../design/tokens.css'
 import '../portal-cidadao.css'
 
 type Parcela = { id: string; tributo: string; exercicio: number; parcela: number | null; imovel: string | null; vencimento: string | null; valor: number | null; situacao: 'pago' | 'vencido' | 'a_vencer' }
@@ -113,7 +114,7 @@ export default function PortalCidadao() {
   function conhecer() { setDemo(true); setConta(structuredClone(exemplo)); setMensagem(''); setErro(''); setTela('inicio') }
   const parcelas = conta?.lancamentos.filter(p => (!imovel || p.imovel === imovel) && (filtro === 'todos' || (filtro === 'aberto' ? p.situacao !== 'pago' : p.situacao === filtro))) || []
   const cartaoParcela = (p: Parcela) => <article className="pc-parcela" key={p.id}><div className="pc-parcela-top"><span className={'pc-status ' + p.situacao}>{rotulos[p.situacao]}</span><span>{p.exercicio} · Parcela {p.parcela ?? 'única'}</span></div><h3>{p.tributo}</h3><p>{p.imovel ? `Inscrição / referência ${conta?.imoveis.find(i => i.id === p.imovel)?.inscricao || p.imovel}` : 'Lançamento municipal'}</p><div className="pc-valor"><strong>{moeda(p.valor)}</strong><span>Vencimento {data(p.vencimento)}</span></div>{p.situacao !== 'pago' && <button className="pc-btn pc-outline" disabled={busy} onClick={() => emitir('lancamento', p.id)}>Consultar guia atualizada <span aria-hidden="true">↗</span></button>}</article>
-  return <div className="pc-portal"><a className="pc-skip" href="#pc-conteudo">Ir para o conteúdo</a><header className="pc-header"><Link to="/cidadao" className="pc-marca"><img src="/pmf-catavento.png" width="36" height="36" alt="Prefeitura de Franca" /><span><b>Franca</b><small>Portal do Cidadão</small></span></Link><span className="pc-seguro">◈ Ambiente de serviços municipais</span>{conta && <button className="pc-sair" onClick={sair}>{demo ? 'Sair da demonstração' : 'Sair com segurança'}</button>}</header>
+  return <div className="pc-portal" data-densidade="cidadao"><a className="pc-skip" href="#pc-conteudo">Ir para o conteúdo</a><header className="pc-header"><Link to="/cidadao" className="pc-marca"><img src="/pmf-catavento.png" width="36" height="36" alt="Prefeitura de Franca" /><span><b>Franca</b><small>Portal do Cidadão</small></span></Link><span className="pc-seguro">◈ Ambiente de serviços municipais</span>{conta && <button className="pc-sair" onClick={sair}>{demo ? 'Sair da demonstração' : 'Sair com segurança'}</button>}</header>
     {conta?.modo_teste && <div className="pc-demo"><b>Modo de teste</b> · Acesso autorizado pelo administrador do SIGPMF, sem código de e-mail ou celular.</div>}
     {demo && <div className="pc-demo"><b>Demonstração</b> · Cadastro e valores fictícios. Nenhum pagamento é realizado.</div>}
     {conta && <nav className="pc-nav" aria-label="Serviços do cidadão">{Object.entries(nomes).map(([id, nome]) => <button key={id} aria-current={tela === id ? 'page' : undefined} onClick={() => mudar(id)}><span aria-hidden="true">{icones[id]}</span>{nome}</button>)}</nav>}
