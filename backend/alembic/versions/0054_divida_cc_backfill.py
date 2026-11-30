@@ -5,13 +5,13 @@ não zera checkpoint e não cria índice que trave a bronze inteira: o índice p
 corrente é CONCURRENTLY e, se o servidor recusar, a carga segue sem ele (a busca do ponto
 de partida continua correta, só mais lenta).
 
-Revision ID: 0053
-Revises: 0052
+Revision ID: 0054
+Revises: 0053
 """
 from alembic import op
 
-revision = "0053"
-down_revision = "0052"
+revision = "0054"
+down_revision = "0053"
 branch_labels = None
 depends_on = None
 
