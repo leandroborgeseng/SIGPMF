@@ -7,7 +7,7 @@ import types
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from app.models.camadas import RegistroBronze
 from app.models.controle import Execucao
@@ -166,3 +166,82 @@ def test_valor_json_tipos_do_driver():
 def test_motivo_por_numero(numero, trecho):
     from app.services.diagnostico import motivo
     assert trecho in motivo("ProgrammingError", numero, "Titulares", "Endereco")
+
+
+def test_cardinality_postgres_grava_sqlstate_e_nao_diz_sql_server(db):
+    """ON CONFLICT que atingiria a mesma linha duas vezes é CardinalityViolation (21000) do Postgres."""
+    from psycopg.errors import CardinalityViolation, DivisionByZero, UndefinedTable
+    from sqlalchemy.exc import DataError
+    from sqlalchemy.exc import ProgrammingError as SAProgrammingError
+
+    from app.models.controle import Execucao
+    from app.services.diagnostico import FalhaLeitura, categoria, motivo
+
+    try:
+        with pytest.raises(SAProgrammingError) as capturado:
+            db.execute(text("""
+                INSERT INTO gold.genealogia_arestas
+                  (origem, destino, sentido, parentesco, forca, confianca, base, ativo, geracao)
+                VALUES
+                  ('zz-card-a', 'zz-card-b', 'ascendente', 'mãe', 'forte', 1, 'SENIOR', true, 1),
+                  ('zz-card-a', 'zz-card-b', 'ascendente', 'mãe', 'forte', 1, 'SENIOR', true, 1)
+                ON CONFLICT ON CONSTRAINT uq_gold_genealogia_aresta
+                  DO UPDATE SET confianca = EXCLUDED.confianca
+            """))
+    finally:
+        db.rollback()
+    exc = capturado.value
+    assert isinstance(exc.orig, CardinalityViolation)
+    c = categoria(exc)
+    assert c["classe"] == "ProgrammingError" and c["origem"] == "postgres" and c["numero"] == 21000
+    assert c["objeto"] is None
+    cru = categoria(exc.orig)
+    assert cru["classe"] == "CardinalityViolation" and cru["numero"] == 21000 and cru["origem"] == "postgres"
+    assert "zz-card-a" not in motivo(c["classe"], c["numero"], None, None, origem=c["origem"], etapa="ouro")
+
+    ex = Execucao(tipo="zzdiag", sistema="SAUDE", status="falha", etapa="ouro", usuario="zz@aion.local")
+    ex.registra_erro(exc)
+    pub = ex.erro_publico()
+    assert ex.erro_numero == 21000 and pub["numero"] == 21000 and pub["classe"] == "ProgrammingError"
+    assert pub["origem"] == "postgres" and pub["objeto"] is None
+    assert pub["motivo"] == "Erro no banco do SIGPMF (etapa ouro)."
+    assert "SQL Server" not in pub["motivo"] and "zz-card" not in pub["motivo"]
+    assert ex.erro_objeto == "sigpmf:postgres"
+
+    outro = DataError("SELECT 1/0", {}, DivisionByZero("division by zero ZZLINHAFICTICIA"))
+    d = categoria(FalhaLeitura("zz_tabela", outro))
+    assert d["classe"] == "DataError" and d["origem"] == "postgres" and d["numero"] == 22012
+    assert d["tabela"] == "zz_tabela"
+    texto = motivo(d["classe"], d["numero"], d["tabela"], d["objeto"], origem=d["origem"], etapa="52998224725")
+    assert texto == "Erro no banco do SIGPMF."
+    assert "ZZLINHAFICTICIA" not in texto and "52998224725" not in texto and "SQL Server" not in texto
+
+    sem_digito = categoria(UndefinedTable('relation "zz_tabela" does not exist'))
+    assert sem_digito["origem"] == "postgres" and sem_digito["numero"] is None
+    assert motivo(sem_digito["classe"], sem_digito["numero"], None, None, origem="postgres") == "Erro no banco do SIGPMF."
+
+
+def test_pymssql_programming_error_continua_sql_server():
+    import pymssql
+
+    from app.models.controle import Execucao
+    from app.services.diagnostico import categoria, motivo
+
+    coluna = pymssql.ProgrammingError(207, "Invalid column name 'Endereco'")
+    c = categoria(coluna)
+    assert c["origem"] == "sqlserver" and c["numero"] == 207 and c["objeto"] == "Endereco"
+    assert motivo(c["classe"], c["numero"], "Titulares", c["objeto"], origem=c["origem"]) == (
+        "Coluna inexistente na origem: Endereco (tabela Titulares). Ajustar a lista de colunas da política.")
+
+    try:
+        raise pymssql.ProgrammingError(99901, "recusa sintetica sem dado de linha")
+    except pymssql.ProgrammingError as exc:
+        recusa = exc
+    c2 = categoria(recusa)
+    assert c2["origem"] == "sqlserver" and c2["numero"] == 99901 and c2["classe"] == "ProgrammingError"
+    ex = Execucao(tipo="zzdiag", sistema="SAUDE", status="falha", etapa="ouro", usuario="zz@aion.local")
+    ex.registra_erro(recusa)
+    pub = ex.erro_publico()
+    assert pub["motivo"] == "Consulta recusada pelo SQL Server (erro 99901)."
+    assert pub["origem"] is None and "SIGPMF" not in pub["motivo"]
+    assert motivo("OperationalError", 20009, None, None, origem="sqlserver") == "Servidor de origem não respondeu (rede, porta ou timeout)."

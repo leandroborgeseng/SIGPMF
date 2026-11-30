@@ -92,8 +92,8 @@ escolha AS (
 INSERT INTO gold.genealogia_arestas (
   origem, destino, sentido, parentesco, forca, confianca, base, criterio, fonte_atualizado_em, ativo, geracao
 )
-SELECT DISTINCT ON (origem, destino, base, parentesco)
-  origem, destino, 'ascendente', parentesco, 'fraco',
+SELECT DISTINCT ON (origem, destino, base, sentido, parentesco, forca)
+  origem, destino, 'ascendente'::text AS sentido, parentesco, 'fraco'::text AS forca,
   LEAST(0.99::numeric, 0.70
     + CASE WHEN idade THEN 0.15 ELSE 0 END
     + CASE WHEN endereco THEN 0.15 ELSE 0 END),
@@ -109,7 +109,7 @@ WHERE NOT EXISTS (
      AND ((s.origem = e.origem AND s.destino = e.destino)
        OR (s.origem = e.destino AND s.destino = e.origem))
 )
-ORDER BY origem, destino, base, parentesco,
+ORDER BY origem, destino, base, sentido, parentesco, forca,
   LEAST(0.99::numeric, 0.70
     + CASE WHEN idade THEN 0.15 ELSE 0 END
     + CASE WHEN endereco THEN 0.15 ELSE 0 END) DESC
@@ -185,8 +185,8 @@ topo AS (
 INSERT INTO gold.genealogia_arestas (
   origem, destino, sentido, parentesco, forca, confianca, base, criterio, fonte_atualizado_em, ativo, geracao
 )
-SELECT DISTINCT ON (origem, destino, base, parentesco)
-  origem, destino, 'ascendente', parentesco, 'fraco', confianca, base,
+SELECT DISTINCT ON (origem, destino, base, sentido, parentesco, forca)
+  origem, destino, 'ascendente'::text AS sentido, parentesco, 'fraco'::text AS forca, confianca, base,
   CASE WHEN sim >= 0.90 THEN 'similaridade pg_trgm ≥ 0,90'
        ELSE 'Jaccard de tokens ≥ 0,75' END
     || CASE WHEN idade THEN ' + diferença de idade compatível' ELSE '' END
@@ -200,7 +200,7 @@ WHERE confianca = topo AND n_mesma = 1
        AND ((s.origem = e.origem AND s.destino = e.destino)
          OR (s.origem = e.destino AND s.destino = e.origem))
   )
-ORDER BY origem, destino, base, parentesco, confianca DESC
+ORDER BY origem, destino, base, sentido, parentesco, forca, confianca DESC
 ON CONFLICT ON CONSTRAINT uq_gold_genealogia_aresta DO UPDATE SET
   confianca = EXCLUDED.confianca,
   criterio = EXCLUDED.criterio,
@@ -318,7 +318,8 @@ def _pessoas(db: Session, geracao: int) -> None:
     db.execute(text("""
         INSERT INTO gold.genealogia_pessoas (
           cidadao_id, nome, nome_norm, primeiro_token, cpf, nascimento, cep, logradouro_norm, ativo, geracao)
-        SELECT c.cidadao_id, c.nome, gold.nome_norm(c.nome),
+        SELECT DISTINCT ON (c.cidadao_id)
+               c.cidadao_id, c.nome, gold.nome_norm(c.nome),
                NULLIF(split_part(gold.nome_norm(c.nome), ' ', 1), ''),
                cpf.valor, c.data_nascimento, e.cep, NULLIF(e.logradouro_norm, ''), true, :g
           FROM silver.cidadaos c
@@ -333,6 +334,7 @@ def _pessoas(db: Session, geracao: int) -> None:
               FROM silver.enderecos
              ORDER BY cidadao_id, mais_recente DESC, id DESC
           ) e ON e.cidadao_id = c.cidadao_id
+        ORDER BY c.cidadao_id
         ON CONFLICT (cidadao_id) DO UPDATE SET
           nome = EXCLUDED.nome,
           nome_norm = EXCLUDED.nome_norm,
@@ -530,15 +532,17 @@ def _fortes(db: Session, geracao: int) -> None:
     db.execute(text("""
         INSERT INTO gold.genealogia_arestas (
           origem, destino, sentido, parentesco, forca, confianca, base, criterio, fonte_atualizado_em, ativo, geracao)
-        SELECT d.cidadao_titular_id, d.cidadao_id,
-               CASE WHEN d.papel IN ('ascendente', 'descendente', 'conjuge', 'outro') THEN d.papel ELSE 'outro' END,
-               left(COALESCE(NULLIF(btrim(d.grau), ''), 'parentesco'), 80),
-               'forte', 1.0, 'SENIOR',
+        SELECT DISTINCT ON (origem, destino, base, sentido, parentesco, forca)
+               d.cidadao_titular_id AS origem, d.cidadao_id AS destino,
+               CASE WHEN d.papel IN ('ascendente', 'descendente', 'conjuge', 'outro') THEN d.papel ELSE 'outro' END AS sentido,
+               left(COALESCE(NULLIF(btrim(d.grau), ''), 'parentesco'), 80) AS parentesco,
+               'forte'::text AS forca, 1.0, 'SENIOR'::text AS base,
                'CPF do titular e do dependente na r036dep (numcad + coddep)',
                d.fonte_atualizado_em, true, :g
           FROM silver.senior_dependentes d
          WHERE d.cidadao_id IS NOT NULL AND d.cidadao_titular_id IS NOT NULL
            AND d.cidadao_id <> d.cidadao_titular_id
+         ORDER BY origem, destino, base, sentido, parentesco, forca, d.fonte_atualizado_em DESC NULLS LAST
         ON CONFLICT ON CONSTRAINT uq_gold_genealogia_aresta DO UPDATE SET
           confianca = EXCLUDED.confianca, criterio = EXCLUDED.criterio,
           fonte_atualizado_em = EXCLUDED.fonte_atualizado_em, ativo = true, geracao = EXCLUDED.geracao
