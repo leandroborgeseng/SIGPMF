@@ -6,7 +6,7 @@ import ExecucaoPendente from '../ExecucaoPendente'
 import PainelAmostra, { estadoAmostra, type EstadoAmostra, type ResumoAmostra, SELO_AMOSTRA } from '../PainelAmostra'
 
 export type Contagens = { bronze: number | null; prata: number | null; ouro: number | null; pendentes: number | null }  // null = cache frio (#56)
-export type ErroCarga = { classe: string; numero: number | null; tabela: string | null; objeto: string | null; local: string | null; motivo: string }
+export type ErroCarga = { classe: string; numero: number | null; tabela: string | null; objeto: string | null; local: string | null; motivo: string; origem?: 'postgres' | 'sqlserver' | null }
 export type UltimaCarga = { id: number; tipo: string; status: string; iniciado_em: string; finalizado_em: string | null; lidos: number; mensagem: string | null; erro?: ErroCarga | null
   tipo_texto?: string; texto_limite?: string | null }
 export type Base = {
@@ -221,7 +221,7 @@ function CartaoBase({ b, ehAdmin, habilitada, rodando, onAcao, onFim, atualizand
           <details>
             <summary>Ver detalhes</summary>
             <dl>
-              <dt>Erro</dt><dd>{u.erro.classe}{u.erro.numero != null ? ` · SQL Server ${u.erro.numero}` : ''}</dd>
+              <dt>Erro</dt><dd>{u.erro.classe}{u.erro.numero != null ? ` · ${u.erro.origem === 'postgres' ? 'SQLSTATE' : 'SQL Server'} ${u.erro.numero}` : ''}</dd>
               {u.erro.tabela && <><dt>Tabela</dt><dd>{u.erro.tabela}</dd></>}
               {u.erro.objeto && <><dt>Objeto</dt><dd>{u.erro.objeto}</dd></>}
               {u.erro.local && <><dt>Onde</dt><dd><code>{u.erro.local}</code></dd></>}

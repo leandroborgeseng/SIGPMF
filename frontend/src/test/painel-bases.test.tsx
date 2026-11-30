@@ -199,6 +199,19 @@ describe('painel de bases', () => {
     expect(within(iss).getByRole('status')).toHaveTextContent('Nenhuma linha lida da origem. Verifique a conexão ou o banco configurado.')
     expect(within(iss).queryByText(/sem_novidades/)).toBeNull()
   })
+
+  it('falha do Postgres mostra SQLSTATE, não SQL Server', async () => {
+    const erro = { classe: 'ProgrammingError', numero: 21000, tabela: null, objeto: null, local: 'cursor.py:117 in execute', origem: 'postgres' as const, motivo: 'Erro no banco do SIGPMF (etapa ouro).' }
+    mock(() => [200, { ...RESP, bases: [
+      base({ id: 1, nome: 'Saude', status: 'implementado', tem_conector: true, pode_carregar: true, motivo_bloqueio: null, com_erro: true, ultima_carga: { ...ULT, tipo: 'carga_completa', status: 'falha', erro } }),
+    ] }])
+    montar('admin')
+    const saude = await cartao('Saude')
+    expect(within(saude).getByText(/Motivo: Erro no banco do SIGPMF \(etapa ouro\)/)).toBeInTheDocument()
+    await userEvent.click(within(saude).getByText('Ver detalhes'))
+    expect(within(saude).getByText(/SQLSTATE 21000/)).toBeInTheDocument()
+    expect(within(saude).queryByText(/SQL Server/)).toBeNull()
+  })
   describe('acompanhamento da amostra com falha de status (Designer UX, TL 27/10)', () => {
     const EM = { id: 41, status: 'em_andamento', em_andamento: true, lidos: 0, mensagem: null, etapa: 'ouro', processadas_etapa: 5000, total_etapa: 477109 }
     const roteiro = (respostas: Array<[number, unknown] | 'rede'>) => {
