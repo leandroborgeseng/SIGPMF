@@ -3,6 +3,7 @@
 CPFs fictícios (série 610 e 620). Nada aqui é de uma pessoa real.
 """
 import hashlib
+import inspect
 import json
 import logging
 import pathlib
@@ -167,6 +168,50 @@ def _sem_nested_loop_no_pes_id(arvore: list) -> None:
         if no["Node Type"] in ("Hash Join", "Merge Join"):
             viu_juncao = True
     assert viu_juncao, arvore
+
+
+def test_materializar_analisa_pessoas_e_arestas(db):
+    """O fim de materializar() analisa as duas tabelas do ouro. Sem isso o teste falha."""
+    fonte = inspect.getsource(materializar)
+    assert 'db.execute(text("ANALYZE gold.genealogia_pessoas"))' in fonte
+    assert 'db.execute(text("ANALYZE gold.genealogia_arestas"))' in fonte
+    estado = db.execute(text(
+        "SELECT geracao, arestas, segundos, trgm, populado_em FROM gold.genealogia_estado WHERE id = 1"
+    )).one_or_none()
+    antes = _contagem_analyze(db)
+    geracao = None
+    try:
+        geracao = materializar(db)["geracao"]
+        db.commit()
+        depois = _contagem_analyze(db)
+        for nome in ("genealogia_pessoas", "genealogia_arestas"):
+            assert depois[nome] == antes[nome] + 1, nome
+    finally:
+        if geracao is not None:
+            db.rollback()
+            db.execute(text("DELETE FROM gold.genealogia_arestas WHERE geracao = :g"), {"g": geracao})
+            db.execute(text("DELETE FROM gold.genealogia_pessoas WHERE geracao = :g"), {"g": geracao})
+            if estado is None:
+                db.execute(text("DELETE FROM gold.genealogia_estado WHERE id = 1 AND geracao = :g"), {"g": geracao})
+            else:
+                db.execute(text("""
+                    UPDATE gold.genealogia_estado
+                       SET geracao = :geracao, arestas = :arestas, segundos = :segundos,
+                           trgm = :trgm, populado_em = :populado_em
+                     WHERE id = 1
+                """), estado._mapping)
+            db.commit()
+
+
+def _contagem_analyze(db) -> dict:
+    rows = db.execute(text("""
+        SELECT c.relname, pg_stat_get_analyze_count(c.oid)
+          FROM pg_class c
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'gold'
+           AND c.relname IN ('genealogia_pessoas', 'genealogia_arestas')
+    """)).all()
+    return {nome: int(qtd) for nome, qtd in rows}
 
 
 def test_migracao_0053_so_altera_estatistica_e_indice(db):
