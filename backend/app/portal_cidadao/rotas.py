@@ -75,6 +75,19 @@ def protecao(req, token):
         raise HTTPException(403, "Atualize a página antes de continuar.")
 
 
+def cookie_seguro(req: Request) -> bool:
+    """Secure só quando a requisição já é HTTPS.
+
+    O processo sobe com ``uvicorn --proxy-headers``. Esse middleware copia
+    ``X-Forwarded-Proto`` para o scheme apenas se o peer direto está em
+    ``FORWARDED_ALLOW_IPS`` (padrão ``127.0.0.1,::1``). O resultado fica em
+    ``request.url.scheme``. Não lemos o cabeçalho aqui: depois do middleware o
+    host já é o do cliente final, e um ``X-Forwarded-Proto`` de origem qualquer
+    não pode ligar Secure (em HTTP o navegador descartaria ``franca_cidadao``).
+    """
+    return req.url.scheme == "https"
+
+
 @portal.get("/config")
 def config(response: Response):
     response.headers["Cache-Control"] = "no-store"
@@ -111,7 +124,7 @@ def acesso_teste(d: Identificar, req: Request, response: Response,
            {"autorizacao": "administrador_sigpmf", "sem_codigo": True},
            req.client.host if req.client else None, commit=False)
     db.commit()
-    response.set_cookie(s.COOKIE, token, max_age=900, httponly=True, secure=get_settings().app_env == "prod",
+    response.set_cookie(s.COOKIE, token, max_age=900, httponly=True, secure=cookie_seguro(req),
                         samesite="strict", path="/api/portal")
     response.headers["Cache-Control"] = "no-store"
     return {"autenticado": True, "modo_teste": True, "csrf": s.resumo_hash("csrf", token)}
@@ -133,7 +146,7 @@ def confirmar(d: Confirmar, req: Request, response: Response, db: Session = Depe
     token = s.criar_sessao(db, cid)
     audita(db, "portal", "portal_acesso", f"cidadao:{cid}", {}, req.client.host if req.client else None, commit=False)
     db.commit()
-    response.set_cookie(s.COOKIE, token, max_age=900, httponly=True, secure=get_settings().app_env == "prod", samesite="strict", path="/api/portal")
+    response.set_cookie(s.COOKIE, token, max_age=900, httponly=True, secure=cookie_seguro(req), samesite="strict", path="/api/portal")
     response.headers["Cache-Control"] = "no-store"
     return {"autenticado": True, "csrf": s.resumo_hash("csrf", token)}
 
@@ -144,7 +157,7 @@ def sair(req: Request, response: Response, db: Session = Depends(get_db)):
     protecao(req, req.cookies[s.COOKIE])
     db.delete(r)
     db.commit()
-    response.delete_cookie(s.COOKIE, path="/api/portal")
+    response.delete_cookie(s.COOKIE, path="/api/portal", secure=cookie_seguro(req))
     return {"ok": True}
 
 
