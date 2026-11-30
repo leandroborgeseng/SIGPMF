@@ -159,7 +159,8 @@ def meus_dados(req: Request, response: Response, db: Session = Depends(get_db)):
                          DadoGold.mais_recente.is_(True), DadoGold.campo.in_(["endereco", "email", "telefone"])) ))
     posses = list(db.scalars(select(ImovelPossuidor).where(ImovelPossuidor.cidadao_id == c.cidadao_id, ImovelPossuidor.ativo.is_(True))))
     imoveis = list(db.scalars(select(Imovel).where(Imovel.codi.in_([p.codi for p in posses])))) if posses else []
-    lancs = list(db.scalars(select(Lancamento).where(Lancamento.cidadao_id == c.cidadao_id)
+    from app.silver.faixa_lancamento import filtro_publico
+    lancs = list(db.scalars(select(Lancamento).where(Lancamento.cidadao_id == c.cidadao_id, filtro_publico())
                            .order_by(Lancamento.vencimento.desc().nulls_last()).limit(300)))
     hoje = date.today()
     f = lambda v: None if v is None else float(v)  # noqa: E731

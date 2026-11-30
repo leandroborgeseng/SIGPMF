@@ -229,7 +229,10 @@ def cidade(db: Session) -> list[dict]:
         out.append(_achado("falecido_imovel", "Falecidos ainda donos de imóvel", fal[0], "n", f"Pessoas com óbito registrado e posse ativa de {_fmt(float(fal[1]), 'n')} imóveis.",
                            ["Cemitério/Saúde", "IPTU"], "Atualizar o cadastro: carnês podem estar indo para quem morreu."))
     fal_d = db.execute(text("""SELECT count(DISTINCT c.cidadao_id), COALESCE(sum(l.valor), 0) FROM silver.cidadaos c
-                               JOIN silver.lancamentos l ON l.cidadao_id = c.cidadao_id AND l.pago IS NOT TRUE AND l.vencimento < current_date WHERE c.falecido""")).one()
+                               JOIN silver.lancamentos l ON l.cidadao_id = c.cidadao_id AND l.pago IS NOT TRUE AND l.vencimento < current_date
+                               AND l.exercicio BETWEEN 1990 AND (EXTRACT(YEAR FROM current_date)::int + 5)
+                               AND EXTRACT(YEAR FROM l.vencimento)::int BETWEEN 1990 AND (EXTRACT(YEAR FROM current_date)::int + 10)
+                               WHERE c.falecido""")).one()
     if fal_d[0] >= MINIMO:
         out.append(_achado("falecido_debito", "Débito vencido em nome de falecidos", fal_d[1], "brl", f"{_fmt(float(fal_d[0]), 'n')} pessoas com óbito registrado e parcelas vencidas em aberto.",
                            ["Cemitério/Saúde", "Fazenda"], "Separar da cobrança comum: o caminho é o espólio."))

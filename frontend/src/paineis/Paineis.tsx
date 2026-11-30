@@ -10,7 +10,7 @@ const SERIES_GERAL = ['kpi', 'trib_lancado_mes', 'trib_pago_mes', 'saude_atend_m
 const SERIES_SAUDE = ['kpi', 'saude_atend_mes', 'saude_atend_unidade', 'saude_espera_especialidade', 'saude_agend_especialidade',
   'saude_vacina_mes', 'saude_vacina_tipo', 'saude_especialidade_sem_nome']
 const SERIES_FAZENDA = ['kpi', 'trib_lancado_mes', 'trib_pago_mes', 'trib_inadimplencia_tributo', 'trib_divida_ano',
-  'trib_devedores_faixa', 'trib_saldo_faixa', 'trib_maiores_saldos']
+  'trib_devedores_faixa', 'trib_saldo_faixa', 'trib_maiores_saldos', 'qualidade_exercicio_invalido', 'qualidade_vencimento_invalido']
 
 const CONSULTA = { cubo: 'saude', medidas: ['eventos'], ocultar: ['vacina', 'tipo'] }
 const AGENDAMENTO = { cubo: 'saude', ocultar: ['vacina', 'tipo'] }
@@ -18,6 +18,14 @@ const VACINA = { cubo: 'saude', medidas: ['eventos'], ocultar: ['especialidade',
 const SO_HISTORICO = 'Todo o histórico carregado'
 const consultasDoMes = (p: string): Detalhe => ({ ...CONSULTA, titulo: `Atendimentos em ${mesCurto(p)}`, fixos: { tipo: 'consulta', ...doPeriodo(p) }, caminho: ['especialidade', 'unidade', 'bairro', 'faixa'] })
 const tributosDoMes = (p: string): Detalhe => ({ titulo: `Vencimentos em ${mesCurto(p)}`, cubo: 'tributario', fixos: doPeriodo(p, 'ano_venc'), caminho: ['tributo', 'bairro', 'exercicio'], medidas: ['lancado', 'pago', 'vencido_aberto'] })
+
+function avisoFaixa(d: Parameters<typeof serie>[0], nome: string, rotulo: string) {
+  const itens = serie(d, nome)
+  const n = itens.find((p) => p.dim === 'contagem')?.valor ?? 0
+  if (!n) return null
+  const v = itens.find((p) => p.dim === 'valor')?.valor ?? 0
+  return `${rotulo}: ${num(n)} lançamentos, ${reais(v)}`
+}
 
 function Estado({ falhou, carregar }: { falhou: boolean; carregar: () => void }) {
   return falhou ? <Erro texto="Não foi possível carregar os indicadores. Tente novamente em instantes." onRetry={carregar} /> : <Esqueleto linhas={4} />
@@ -111,6 +119,8 @@ export function PainelFazenda() {
   const top = serie(d, 'trib_maiores_saldos')
   const totalDivida = kpi(d, 'divida_ativa') ?? 0
   const top10 = [...top].sort((a, b) => b.valor - a.valor).slice(0, 10).reduce((s, p) => s + p.valor, 0)
+  const qExercicio = avisoFaixa(d, 'qualidade_exercicio_invalido', 'Exercício inválido na origem (Financeiro)')
+  const qVencimento = avisoFaixa(d, 'qualidade_vencimento_invalido', 'Vencimento inválido')
   return (
     <section aria-labelledby="t-fazenda" className="painel">
       <Cabecalho kicker="Gestão" titulo="Fazenda" sub="Arrecadação, inadimplência e dívida ativa. Devedores por imóvel, sem identificação." atualizado={d?.atualizado_em} />
@@ -125,6 +135,12 @@ export function PainelFazenda() {
             <Kpi rotulo="Inscrições protestadas" valor={num(kpi(d, 'protestadas'))} />
           </div>
           <FonteRodape fonte="FINANCEIRO · DIVIDA" atualizadoEm={d.atualizado_em} />
+          {(qExercicio || qVencimento) && (
+            <div>
+              {qExercicio && <p className="sutil">{qExercicio}</p>}
+              {qVencimento && <p className="sutil">{qVencimento}</p>}
+            </div>
+          )}
           <div className="painel-grade">
             <Painel titulo="Lançado × arrecadado por mês de vencimento" largo fonte="FINANCEIRO" atualizadoEm={d.procedencia?.trib_lancado_mes?.fonte_atualizado_em ?? d.atualizado_em}>
               <ColunasMes a={serie(d, 'trib_lancado_mes')} b={serie(d, 'trib_pago_mes')} rotuloA="Lançado" rotuloB="Arrecadado" formato={reais} aoAbrir={(p) => abrir(tributosDoMes(p))} />

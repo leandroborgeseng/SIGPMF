@@ -23,6 +23,7 @@ from app.models.camadas import (
     Vinculo,
 )
 from app.silver.endereco_imovel import endereco_do_imovel, enderecos_por_inscricoes, titulo_posse
+from app.silver.faixa_lancamento import filtro_publico
 from app.silver.tributario import _d, _grava, _i, _s, _ultimas
 
 NOMES_TRIBUTO = {"001": "IPTU", "002": "ISS", "003": "Taxas"}
@@ -120,7 +121,8 @@ def _eventos(db: Session, unidades: dict, dims: dict):
         yield Evento(cidadao_id=p.cidadao_id, data=p.desde.date(), area="impostos", tipo="posse",
                      titulo=titulo_posse(p.codi, endereco_do_imovel(enderecos, p.codi, inscricoes.get(p.codi))),
                      fonte="IPTU")
-    for x in db.scalars(select(Lancamento).where(Lancamento.cidadao_id.is_not(None), Lancamento.vencimento.is_not(None))):
+    for x in db.scalars(select(Lancamento).where(
+            Lancamento.cidadao_id.is_not(None), Lancamento.vencimento.is_not(None), filtro_publico(hoje))):
         trib = NOMES_TRIBUTO.get(x.tributo or "", "Tributo")
         if x.pago and x.pagamento:
             yield Evento(cidadao_id=x.cidadao_id, data=x.pagamento, area="impostos", tipo="pagamento",

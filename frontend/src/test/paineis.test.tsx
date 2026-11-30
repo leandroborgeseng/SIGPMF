@@ -51,6 +51,19 @@ describe('painéis de gestão (onda 4)', () => {
     expect(screen.getAllByText(/Sem dados ainda/).length).toBeGreaterThan(0)  // agendamentos vazios
     expect(screen.getByText('41,2% dos agendamentos com especialidade sem nome no cadastro da Saúde')).toBeVisible()  // ES2
   })
+  it('fazenda: exercício e vencimento fora da faixa aparecem na qualidade', async () => {
+    mock(200, {
+      atualizado_em: null,
+      series: {
+        ...SERIES,
+        qualidade_exercicio_invalido: [k('contagem', 2), k('valor', 30)],
+        qualidade_vencimento_invalido: [k('contagem', 1), k('valor', 7)],
+      },
+    })
+    montar(<PainelFazenda />)
+    expect(await screen.findByText('Exercício inválido na origem (Financeiro): 2 lançamentos, R$ 30')).toBeVisible()
+    expect(screen.getByText('Vencimento inválido: 1 lançamentos, R$ 7')).toBeVisible()
+  })
   it('fazenda: onde está o dinheiro e erro com tentar de novo', async () => {
     mock(200, { atualizado_em: null, series: SERIES })
     const { unmount } = montar(<PainelFazenda />)
