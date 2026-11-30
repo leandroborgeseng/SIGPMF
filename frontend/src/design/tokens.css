@@ -1,0 +1,58 @@
+/* SIGPMF · tokens PMF (Prefeitura de Franca), iguais ao GestOP/SIGMA (HANDOFF v1: IBM Plex · slate · #0066CC).
+   Proposta UX 30/11/2026. Ainda NÃO importado por nenhuma tela: a migração é tela a tela (ver auditoria U-SDS).
+   Regra AA: texto só com --ink, --ink-2, --muted ou --*-ink. --ink-3/--ink-4 só para ícone, borda e desabilitado. */
+:root {
+  /* Marca */
+  --brand: #0066CC; --brand-hover: #005BB5; --brand-bright: #1E7BD6; --brand-soft: #E8F1FC;
+  /* Neutros */
+  --canvas: #F3F6FB; --surface: #FFFFFF; --surface-2: #FAFBFD;
+  --ink: #0F1B2D; --ink-2: #36465B; --muted: #5B6B82; --muted-bg: #EDF1F6;
+  --ink-3: #647389; --ink-4: #97A3B6; --off: #8A97A8;
+  --line: #E5EAF1; --line-2: #EEF2F8;
+  /* Semânticas (ink = texto AA sobre o bg) */
+  --ok: #15924E; --ok-ink: #11703B; --ok-bg: #E5F4EB; --ok-line: #BFE4CD;
+  --warn: #B5680A; --warn-ink: #8F5207; --warn-bg: #FBF0DD; --warn-line: #F0D8AE;
+  --danger: #D62B2B; --danger-ink: #B42020; --danger-bg: #FBE9E9; --danger-line: #F2C9C9;
+  --info-ink: var(--brand-hover); --info-bg: var(--brand-soft);
+  /* Séries de gráfico (máx. 3 + referência tracejada) */
+  --serie-1: #0066CC; --serie-2: #C2410C; --serie-3: #15924E; --serie-ref: #97A3B6;
+  /* Tipografia */
+  --font-sans: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  --fs-display: 32px; --lh-display: 40px;
+  --fs-h1: 24px; --lh-h1: 32px;
+  --fs-h2: 18px; --lh-h2: 26px;
+  --fs-h3: 15px; --lh-h3: 22px;
+  --fs-body: 14px; --lh-body: 22px;
+  --fs-small: 13px; --lh-small: 18px;
+  --fs-micro: 12px; --lh-micro: 16px; /* mínimo absoluto (U-SDS-4) */
+  /* Espaço (base 4) */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px; --sp-7: 48px;
+  /* Raio e elevação (GestOP) */
+  --r-sm: 8px; --r-md: 10px; --r-card: 14px; --r-pill: 999px;
+  --sh-sm: 0 1px 2px rgba(15, 27, 45, .06), 0 1px 1px rgba(15, 27, 45, .03);
+  --sh-md: 0 6px 22px -8px rgba(15, 27, 45, .14), 0 2px 6px -2px rgba(15, 27, 45, .06);
+  --sh-lg: 0 22px 54px -16px rgba(15, 27, 45, .28);
+  /* Layout e densidade */
+  --conteudo-max: 1280px; --gutter: 24px; --margem: 32px;
+  --alvo-min: 38px; --linha-tabela: 40px; --cartao-pad: 16px;
+  /* Breakpoints (só documentação; CSS usa 600/900/1200 em @media) */
+  --bp-sm: 600px; --bp-md: 900px; --bp-lg: 1200px;
+}
+[data-densidade="cidadao"] { --fs-body: 15px; --lh-body: 24px; --alvo-min: 44px; --linha-tabela: 52px; --cartao-pad: 20px; }
+@media (max-width: 599px) {
+  :root { --fs-display: 24px; --lh-display: 32px; --fs-h1: 22px; --lh-h1: 28px; --gutter: 12px; --margem: 16px; }
+}
+
+/* Componentes base (prefixo ds- para não colidir com o CSS atual) */
+.ds-badge { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 10px; border-radius: var(--r-pill);
+  font: 600 var(--fs-micro)/var(--lh-micro) var(--font-sans); border: 1px solid transparent; white-space: nowrap; }
+.ds-badge[data-tom="ok"] { color: var(--ok-ink); background: var(--ok-bg); border-color: var(--ok-line); }
+.ds-badge[data-tom="warn"] { color: var(--warn-ink); background: var(--warn-bg); border-color: var(--warn-line); }
+.ds-badge[data-tom="danger"] { color: var(--danger-ink); background: var(--danger-bg); border-color: var(--danger-line); }
+.ds-badge[data-tom="neutro"] { color: var(--muted); background: var(--muted-bg); }
+.ds-badge[data-tom="info"] { color: var(--info-ink); background: var(--info-bg); }
+.ds-badge[data-tom="contorno"] { color: var(--ink-2); background: var(--surface); border-color: var(--line); }
+.ds-vazio { display: grid; justify-items: start; gap: var(--sp-2); padding: var(--sp-5); border: 1px dashed var(--line); border-radius: var(--r-card); background: var(--surface); }
+.ds-vazio h3 { margin: 0; font: 600 var(--fs-h3)/var(--lh-h3) var(--font-sans); color: var(--ink); }
+.ds-vazio p { margin: 0; font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink-2); }
