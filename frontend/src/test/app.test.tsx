@@ -45,7 +45,7 @@ describe('acesso', () => {
     montar('/dashboard', 'admin')
     const nav = await screen.findByRole('navigation', { name: 'Navegação principal' })
     const links = within(nav).getAllByRole('link')
-    expect(links.map((l) => l.textContent)).toEqual(['Ações, projetos e entregas', 'Visão geral', 'Saúde', 'Fazenda', 'Finanças', 'IEG-M (TCE)', 'Recursos Humanos', 'Cobertura de planos', 'Cruzamentos', 'Folha (modelo · exemplo)', 'Portal do Cidadão', 'Consulta interna de cadastros', 'Dashboard das cargas', 'Monitor de cargas', 'Conectores', 'Andamento das cargas', 'Importar imóveis SIL', 'Explorar dados', 'Explorador de vínculos', 'Políticas de dados', 'Chat de dados', 'Acesso por secretaria'])
+    expect(links.map((l) => l.textContent)).toEqual(['Ações, projetos e entregas', 'Visão geral', 'Saúde', 'Fazenda', 'Finanças', 'Execução Eddydata', 'IEG-M (TCE)', 'Recursos Humanos', 'Cobertura de planos', 'Cruzamentos', 'Folha (modelo · exemplo)', 'Portal do Cidadão', 'Consulta interna de cadastros', 'Dashboard das cargas', 'Monitor de cargas', 'Conectores', 'Andamento das cargas', 'Importar imóveis SIL', 'Explorar dados', 'Explorador de vínculos', 'Políticas de dados', 'Chat de dados', 'Acesso por secretaria'])
     expect(links.find(l => l.textContent === 'Dashboard das cargas')).toHaveAttribute('aria-current', 'page')
     expect(links.find(l => l.textContent === 'Visão geral')).not.toHaveAttribute('aria-current')  // /painel não fica ativo em outras rotas (end)
   })

@@ -5,6 +5,8 @@ Papéis: pessoa (cadastro), cns_extra (CNS adicionais de uma pessoa), revisao (s
 terceiro (titular/autorizado/comprador: só CPF válido associa), obito (nunca associa sozinho).
 Um campo canônico pode juntar várias colunas (tupla) como texto livre.
 """
+from app.connectors.eddydata.recursos import CAMPO_INCREMENTAL as _EDDY_INCREMENTAL
+from app.connectors.eddydata.recursos import COLUNAS_BRONZE as _EDDY_COLUNAS
 from app.connectors.sqlserver.politicas import HISTORICAS_OBITO, ORDEM_KEYSET_CC, TIPOS_PK_CC
 
 CANONICOS = ("nome", "data_nascimento", "cpf", "nome_mae", "endereco", "atualizado_em")
@@ -19,6 +21,7 @@ _OBITO = {"dominio": "cemiterio", "chave": CHAVE_SEPULTAMENTO, "campo_incrementa
 _FATO = {"dominio": "tributario", "papel": "fato", "campos": {}}
 
 _FATO_SAUDE = {"dominio": "saude", "papel": "fato", "campos": {}}
+_FATO_EDDY = {"dominio": "eddydata", "papel": "fato", "campos": {}}
 
 MAPEAMENTOS: dict[tuple[str, str], dict] = {
     # ---- Saúde, fatos (onda 3): atendimentos, agenda, vacinas e dimensões; ligados ao cidadão pela matrícula ----
@@ -99,10 +102,16 @@ MAPEAMENTOS: dict[tuple[str, str], dict] = {
     ("CEMITERIO", "Cemiterio"): {"dominio": "cemiterio", "papel": "fato", "campos": {}, "chave": "codcemite", "campo_incremental": None},
 }
 
+for _tabela in _EDDY_COLUNAS:
+    MAPEAMENTOS[("EDDYDATA", _tabela)] = {
+        **_FATO_EDDY, "chave": "id", "campo_incremental": _EDDY_INCREMENTAL.get(_tabela),
+    }
+
 NOMES_SISTEMAS = {"DEMO_SAUDE": "Saúde — Prontuário", "DEMO_CEMITERIO": "Cemitério — Sepultamentos",
                   "SAUDE": "Saúde (sintético, estrutura real)", "CEMITERIO": "Cemitério (sintético, estrutura real)",
                   "IPTU": "IPTU — imóveis e possuidores", "DIVIDA": "Dívida ativa", "FINANCEIRO": "Lançamentos tributários",
-                  "SIL": "API SIL — empresas", "SENIOR": "Senior — folha nominal e dependentes"}
+                  "SIL": "API SIL — empresas", "SENIOR": "Senior — folha nominal e dependentes",
+                  "EDDYDATA": "Eddydata — administrativo"}
 
 
 def chave_origem(m: dict, dados: dict) -> str:

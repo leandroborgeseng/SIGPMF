@@ -8,6 +8,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
+from app.connectors.eddydata.recursos import COLUNAS_BRONZE as _EDDY_COLUNAS
+from app.connectors.eddydata.recursos import PROIBIDAS as _EDDY_PROIBIDAS
+
 
 class TabelaRecusada(ValueError):
     """Recusa da política. `codigo` é fixo (vai para API/auditoria); a mensagem fica só no log interno."""
@@ -37,6 +40,7 @@ BASES_NUNCA = BASES_DESCARTE | BASES_SENSIVEIS_NUNCA
 # (Base.schema.Tabela). Banco novo entra aqui por PR, nunca por variável de ambiente.
 BASES_PERMITIDAS = frozenset({
     "Saude", "Cemiterio", "ISS", "IPTU", "Divida", "Financeiro", "API SIL",  # conectores SQL/REST (POLITICAS)
+    "Eddydata Administrativo",
     "DBSENIOR",                                                            # folha nominal e dependentes (r034fun, r036dep)
     "FRA_GestaoEscolar", "FRA_CoreSSO",                                    # educação (LeitorGE)
     "Correios"})                                                           # DNE/CEP (#47)
@@ -369,8 +373,15 @@ SENIOR = Politica(
     proibidas=frozenset({"valsal", "valeve", "descontos"}),
 )
 
+EDDYDATA = Politica(
+    sistema="EDDYDATA", base="Eddydata Administrativo",
+    colunas=_EDDY_COLUNAS,
+    proibidas=_EDDY_PROIBIDAS,
+)
+
 POLITICAS: dict[str, Politica] = {"SAUDE": SAUDE, "CEMITERIO": CEMITERIO, "ISS": ISS, "IPTU": IPTU,
-                                  "DIVIDA": DIVIDA, "FINANCEIRO": FINANCEIRO, "SIL": SIL, "SENIOR": SENIOR}
+                                  "DIVIDA": DIVIDA, "FINANCEIRO": FINANCEIRO, "SIL": SIL, "SENIOR": SENIOR,
+                                  "EDDYDATA": EDDYDATA}
 
 
 def classifica_listagem(pol: Politica, nomes) -> tuple[list[str], list[tuple[str, str]]]:

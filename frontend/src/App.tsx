@@ -15,6 +15,7 @@ import PortalCidadao from './pages/PortalCidadao'
 import Simulador from './pages/Simulador'
 import Politicas from './pages/Politicas'
 import Vinculos from './pages/Vinculos'
+import { PainelEddydata } from './paineis/Eddydata'
 import { PainelFinancas } from './paineis/Financas'
 import { PainelIegm } from './paineis/Iegm'
 import { PainelRh } from './paineis/Rh'
@@ -47,6 +48,7 @@ export default function App() {
         <Route path="/painel/saude" element={<PainelSaude />} />
         <Route path="/painel/fazenda" element={<PainelFazenda />} />
         <Route path="/painel/financas" element={<PainelFinancas />} />
+        <Route path="/painel/eddydata" element={<PainelEddydata />} />
         <Route path="/painel/iegm" element={<PainelIegm />} />
         <Route path="/painel/rh" element={<PainelRh />} />
         <Route path="/painel/cruzamentos" element={<PainelCruzamentos />} />

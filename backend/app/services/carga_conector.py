@@ -29,8 +29,9 @@ from app.silver import processamento
 # id do conector na API -> sistema da política / mapeamento e banco de origem esperado (PB12)
 CONECTORES = {"saude": ("SAUDE", "Saude"), "cemiterio": ("CEMITERIO", "Cemiterio"), "iss": ("ISS", "ISS"),
               "iptu": ("IPTU", "IPTU"), "divida": ("DIVIDA", "Divida"), "financeiro": ("FINANCEIRO", "Financeiro"),
-              "sil": ("SIL", "API SIL"), "senior": ("SENIOR", "DBSENIOR")}
-CONECTORES_API = ("sil",)  # origem REST: leitor próprio, sem banco SQL Server
+              "sil": ("SIL", "API SIL"), "senior": ("SENIOR", "DBSENIOR"),
+              "eddydata": ("EDDYDATA", "Eddydata Administrativo")}
+CONECTORES_API = ("sil", "eddydata")  # origem REST: leitor próprio, sem banco SQL Server
 
 
 def leitor_de(conector: str, cfg):
@@ -38,6 +39,9 @@ def leitor_de(conector: str, cfg):
     if conector == "sil":
         from app.connectors.sil.conector import SilConnector
         return SilConnector(nome=conector)
+    if conector == "eddydata":
+        from app.connectors.eddydata.conector import EddydataConnector
+        return EddydataConnector(nome=conector)
     if conector == "senior":
         from app.connectors.senior.conector import ConectorSenior
         return ConectorSenior(cfg, nome=conector)
@@ -72,7 +76,13 @@ def tabelas_do_conector(sistema: str) -> list[str]:
     pol = politica(sistema)
     if pol is None:
         return []
-    return [t for t in pol.colunas if (sistema, t) in MAPEAMENTOS]
+    tabs = [t for t in pol.colunas if (sistema, t) in MAPEAMENTOS]
+    if sistema == "EDDYDATA":
+        from app.connectors.eddydata.config import ConfigEddydata
+        from app.connectors.eddydata.recursos import RECURSOS_ALMOX
+        if not ConfigEddydata.do_ambiente().carregar_almox:
+            tabs = [t for t in tabs if t not in RECURSOS_ALMOX]
+    return tabs
 
 
 def banco_do_catalogo(db: Session | None, conector: str) -> str | None:
@@ -120,8 +130,10 @@ def _garante_catalogo(db: Session, sistema: str, tabelas: list[str]) -> None:
     sis = db.scalar(select(Sistema).where(Sistema.codigo == sistema))
     if sis is None:
         m0 = MAPEAMENTOS[(sistema, tabelas[0])]
+        texto_origem = ("ERP administrativo, somente leitura" if sistema == "EDDYDATA"
+                        else "Conector SQL Server (somente leitura)")
         sis = Sistema(codigo=sistema, nome=NOMES_SISTEMAS.get(sistema, sistema), dominio=m0["dominio"],
-                      descricao="Conector SQL Server (somente leitura)")
+                      descricao=texto_origem)
         db.add(sis)
         db.flush()
     for t in tabelas:
@@ -251,10 +263,15 @@ def executar_amostra(db: Session, usuario: str, conector: str, leitor=None, exec
                           atualizado_em=datetime.now(UTC))
             db.add(ex)
             db.commit()
-        db.add(Log(execucao_id=ex.id, nivel="INFO", mensagem="Origem do conector sil: API SIL (REST, só leitura); "
-                   + base_sil_log())
-               if desc is None else
-               Log(execucao_id=ex.id, nivel=desc[0], mensagem=desc[1]))
+        if desc is None and conector == "sil":
+            origem = Log(execucao_id=ex.id, nivel="INFO", mensagem="Origem do conector sil: API SIL (REST, só leitura); "
+                         + base_sil_log())
+        elif desc is None:
+            origem = Log(execucao_id=ex.id, nivel="INFO",
+                         mensagem=f"Origem do conector {conector}: API somente leitura.")
+        else:
+            origem = Log(execucao_id=ex.id, nivel=desc[0], mensagem=desc[1])
+        db.add(origem)
         db.commit()
         leitor = leitor or leitor_de(conector, cfg)
         tot = {"lidos": 0, "novos": 0, "atualizados": 0, "ignorados": 0, "lotes": 0}

@@ -19,6 +19,14 @@ Nesta entrega **não há conexão com origem real**. As origens usadas são sint
 
 Próximos: Saúde (critérios S1–S8) e Cemitério (CM1–CM11).
 
+## Eddydata (AdministrativoAPI), somente GET
+
+`backend/app/connectors/eddydata/`. Allowlist de GET antes da rede, duas bases sem fallback
+e TLS com o intermediário Certum compartilhado em `app/connectors/_certs/`. Sem
+`EDDYDATA_BASE_URL` ou `EDDYDATA_SUBDOMINIO` o conector fica desligado. Nenhum host é
+padrão no código e esta entrega não grava variável de ambiente. Detalhe, agenda 06:10
+desligada e a revisão `0055`: `docs/eddydata.md`.
+
 ## SEI: valores oficiais (não secretos)
 
 Preencher nas variáveis do servidor (Railway/Coolify). O `.env.example` traz só os nomes.

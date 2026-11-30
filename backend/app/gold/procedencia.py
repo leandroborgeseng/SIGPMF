@@ -51,5 +51,5 @@ def sistema_da_serie(serie: str) -> str:
 
 FONTE_EVENTO = {
     "Saúde": "SAUDE", "IPTU": "IPTU", "Financeiro": "FINANCEIRO", "Dívida ativa": "DIVIDA",
-    "Educação": "EDUCACAO", "Cemitério": "CEMITERIO", "SIL": "SIL",
+    "Educação": "EDUCACAO", "Cemitério": "CEMITERIO", "SIL": "SIL", "Eddydata": "EDDYDATA",
 }

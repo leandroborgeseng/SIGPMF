@@ -47,9 +47,9 @@ from app.silver import processamento
 TIPO = "carga_completa_conector"
 MODOS = ("completa", "incremental", "historica")
 MSG_CAMADAS_MANTIDAS = "Nada mudou nas entradas da prata e do ouro: reconstrução pulada (resultado idêntico)."
-CONECTORES_COMPLETA = ("saude", "cemiterio", "iptu", "divida", "financeiro", "sil", "senior")
+CONECTORES_COMPLETA = ("saude", "cemiterio", "iptu", "divida", "financeiro", "sil", "senior", "eddydata")
 NOMES = {"saude": "Saúde", "cemiterio": "Cemitério", "iptu": "IPTU", "divida": "Dívida ativa", "financeiro": "Financeiro",
-         "sil": "API SIL", "senior": "Senior"}
+         "sil": "API SIL", "senior": "Senior", "eddydata": "Eddydata"}
 
 
 SEM_AMOSTRA = "Rode a amostra acima e aprove o resultado para liberar a carga completa."

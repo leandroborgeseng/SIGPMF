@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { api, ApiErro, dataHoraBR } from '../api'
 import { useAuth } from '../auth'
 import AgendaCargas from '../AgendaCargas'
 import CargaAudesp from '../CargaAudesp'
+import CargaEddydata from '../CargaEddydata'
 import CargaIegm from '../CargaIegm'
 import CargaAns from '../CargaAns'
 import CargaNatureza from '../CargaNatureza'
@@ -19,6 +20,7 @@ type Resp = { conectores: Conector[]; execucoes: Exec[]; bases?: Base[]; carga_h
 export default function Conectores() {
   const { sessao } = useAuth()
   const [params] = useSearchParams()
+  const { hash } = useLocation()
   const [d, setD] = useState<Resp | null>(null)
   const [erro, setErro] = useState(false)
   const [aviso, setAviso] = useState('')
@@ -34,6 +36,11 @@ export default function Conectores() {
     api<Resp>('/conectores').then(setD).catch(() => setErro(true))
   }, [])
   useEffect(carregar, [carregar])
+  useEffect(() => {
+    const id = hash.replace(/^#/, '')
+    if (!id) return
+    document.getElementById(id)?.scrollIntoView({ block: 'start' })
+  }, [hash, d])
 
   const testar = async (c: Conector) => {
     setAviso('')
@@ -67,6 +74,7 @@ export default function Conectores() {
       <PainelProgresso />
       <AgendaCargas ehAdmin={ehAdmin} />
       <CargaAudesp ehAdmin={ehAdmin} />
+      <CargaEddydata ehAdmin={ehAdmin} />
       <CargaIegm ehAdmin={ehAdmin} />
       <CargaNatureza ehAdmin={ehAdmin} />
       <CargaAns ehAdmin={ehAdmin} />

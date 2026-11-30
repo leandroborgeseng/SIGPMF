@@ -101,6 +101,9 @@ def ambiente_da_origem(sistema: str) -> str:
     if sistema == "SEI":
         from app.connectors.sei.config import HOMOLOGACAO, ConfigSei
         return "sandbox" if ConfigSei.do_ambiente().ambiente == HOMOLOGACAO else "producao"
+    if sistema == "EDDYDATA":
+        from app.connectors.eddydata.config import ConfigEddydata
+        return ConfigEddydata.do_ambiente().subdominio_ativo or "producao"
     if sistema != "SIL":
         return "producao"
     from app.connectors.sil.config import ConfigSil

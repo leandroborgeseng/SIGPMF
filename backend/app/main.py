@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError
 
 from app.api.acesso_ti import ti
+from app.api.eddydata import eddydata as eddy_rotas
 from app.api.rotas import api, publico
 from app.chat.rotas import chat
 from app.connectors.sei.rotas import sei
@@ -44,7 +45,7 @@ def configurar_logs() -> logging.Logger:
     # tentativa e Sequencia; httpx/httpcore seguem em WARNING (logariam a URL com a query).
     # sigpmf.carga_completa: WARNING (fechamento da execução por ErroSil) também sai no stdout.
     for nome, nivel in (("sigpmf.conector.sil", logging.INFO), ("sigpmf.sil", logging.INFO),
-                        ("sigpmf.carga_completa", logging.WARNING)):
+                        ("sigpmf.conector.eddydata", logging.INFO), ("sigpmf.carga_completa", logging.WARNING)):
         lg = logging.getLogger(nome)
         lg.setLevel(nivel)
         lg.propagate = False
@@ -168,6 +169,7 @@ def create_app() -> FastAPI:
     app.include_router(plano, prefix="/api")
     app.include_router(portal, prefix="/api")
     app.include_router(chat, prefix="/api")  # chat de dados: agregados somente leitura
+    app.include_router(eddy_rotas, prefix="/api")
 
     return app
 

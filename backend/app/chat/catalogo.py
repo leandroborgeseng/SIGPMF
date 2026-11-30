@@ -29,6 +29,7 @@ FONTES: dict[str, str] = {
     "financeiro": "tributario",
     "educacao": "educacao",
     "sei": "sei",
+    "eddydata": "eddydata",
 }
 FONTES_EMPRESA = frozenset({"sil", "iss"})
 CONSULTAS = frozenset({"ultima_carga", "empresas_ultima_carga", "registros_por_fonte"})
@@ -43,6 +44,7 @@ _ALIASES = {
     "financeiro": "financeiro",
     "educacao": "educacao", "educação": "educacao", "gestaoescolar": "educacao",
     "sei": "sei",
+    "eddydata": "eddydata", "eddydata administrativo": "eddydata",
 }
 
 
