@@ -56,6 +56,24 @@ export const compacto = (v: number) => {
   return a >= 1e9 ? `${f.format(v / 1e9)} bi` : a >= 1e6 ? `${f.format(v / 1e6)} mi` : a >= 1e3 ? `${f.format(v / 1e3)} mil` : f.format(v)
 }
 
+/** Título-conclusão do gráfico (§2.4.4): variação do último período, ou quem é o maior. Sem ponto, fica a pergunta. */
+export function tituloConclusao(rotulo: string, pontos: Ponto[]): string {
+  const serie = [...pontos].filter((p) => p.periodo).sort((a, b) => a.periodo.localeCompare(b.periodo))
+  if (serie.length >= 2 && serie[serie.length - 2].valor) {
+    const ant = serie[serie.length - 2]
+    const ult = serie[serie.length - 1]
+    const d = ((ult.valor - ant.valor) / Math.abs(ant.valor)) * 100
+    const n = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 }).format(Math.abs(d))
+    return `${rotulo} ${n}% ${d < 0 ? 'abaixo' : 'acima'} de ${mesCurto(ant.periodo)}`
+  }
+  const dims = pontos.filter((p) => p.dim)
+  if (dims.length) {
+    const maior = [...dims].sort((a, b) => b.valor - a.valor)[0]
+    return `${rotulo}: ${maior.dim} é o maior`
+  }
+  return rotulo
+}
+
 /** Rótulo visível: abrevia mil/mi/bi e preserva R$, % e unidade que o formato já trouxe. */
 export function rotuloDado(v: number, formato: (n: number) => string = num): string {
   const cheio = formato(v)
@@ -286,6 +304,7 @@ export function BarrasH({ pontos, formato = num, max = 10, rotulo, aoEscolher, a
   aoEscolher?: (dim: string) => void; ativo?: string | null; aoAbrir?: (dim: string) => void; naOrdem?: boolean
   unidade?: string; fonte?: string | null; atualizadoEm?: string | null
 }) {
+  const [tabelaAberta, setTabelaAberta] = useState(false)
   const lista = (naOrdem ? pontos : [...pontos].sort((a, b) => b.valor - a.valor)).slice(0, max)
   if (lista.length === 0) return <Vazio />
   const topo = Math.max(...lista.map((p) => p.valor), 1)
@@ -299,6 +318,7 @@ export function BarrasH({ pontos, formato = num, max = 10, rotulo, aoEscolher, a
   )
   return (
     <div className="barras-bloco">
+      <p className="grafico-conclusao">{tituloConclusao(rotulo, lista)}</p>
       <div className="colunas-legenda">
         <span><i className="leg a" aria-hidden="true" />{rotulo}</span>
         {un && <span>Unidade: {un}</span>}
@@ -317,6 +337,12 @@ export function BarrasH({ pontos, formato = num, max = 10, rotulo, aoEscolher, a
         <span className="barras-eixo-marcas"><i>0</i><i>{compacto(topo / 2)}</i><i>{compacto(topo)}</i></span>
         <span />
       </div>
+      <button type="button" className="btn secundario" aria-expanded={tabelaAberta} onClick={() => setTabelaAberta((v) => !v)}>Ver tabela</button>
+      <table className={tabelaAberta ? 'tabela' : 'sr-only'}>
+        <caption>{rotulo}</caption>
+        <thead><tr><th scope="col">Grupo</th><th scope="col">Valor</th></tr></thead>
+        <tbody>{lista.map((p) => <tr key={p.dim}><th scope="row">{p.dim}</th><td>{formato(p.valor)}</td></tr>)}</tbody>
+      </table>
       <FonteRodape fonte={fonte} atualizadoEm={atualizadoEm} />
     </div>
   )
@@ -355,6 +381,7 @@ export function ColunasMes({ a, b, rotuloA, rotuloB, formato = num, meses = 12, 
   titulo?: string; unidade?: string; fonte?: string | null; atualizadoEm?: string | null; temporal?: boolean
 }) {
   const [foco, setFoco] = useState<number | null>(null)
+  const [tabelaAberta, setTabelaAberta] = useState(false)
   const { ref: areaRef, w: largura, h: altura } = useTamanho()
   const larguraUtil = largura > 40 ? largura : 720
   const alturaUtil = altura > 40 ? altura : 214
@@ -401,7 +428,7 @@ export function ColunasMes({ a, b, rotuloA, rotuloB, formato = num, meses = 12, 
     : colocaRotulos({ valoresA: valsA, valoresB: b ? periodos.map((p) => vb.get(p) ?? 0) : undefined, topo, largura: larguraUtil, altura: alturaUtil, texto: (v) => textoDe(v) })
   return (
     <div className="colunas">
-      <p className="grafico-meta"><strong>{titulo ?? rotuloMes}</strong>{un && <span>Unidade: {un}</span>}</p>
+      <p className="grafico-meta"><strong>{titulo ?? tituloConclusao(rotuloA, a)}</strong>{un && <span>Unidade: {un}</span>}</p>
       <div className="colunas-legenda">
         <span><i className="leg a" aria-hidden="true" />{rotuloA}</span>
         {b && rotuloB && <span><i className="leg b" aria-hidden="true" />{rotuloB}</span>}
@@ -472,7 +499,8 @@ export function ColunasMes({ a, b, rotuloA, rotuloB, formato = num, meses = 12, 
           {periodos.map((p, i) => <span key={p}>{(n - 1 - i) % passoX === 0 ? mesCurto(p) : ''}</span>)}
         </div>
       </div>
-      <table className="sr-only">
+      <button type="button" className="btn secundario" aria-expanded={tabelaAberta} onClick={() => setTabelaAberta((v) => !v)}>Ver tabela</button>
+      <table className={tabelaAberta ? 'tabela' : 'sr-only'}>
         <caption>{rotuloMes}</caption>
         <tbody>{periodos.map((p) => <tr key={p}><th scope="row">{mesCurto(p)}</th><td>{formato(va.get(p) ?? 0)}</td>{b && <td>{formato(vb.get(p) ?? 0)}</td>}</tr>)}</tbody>
       </table>

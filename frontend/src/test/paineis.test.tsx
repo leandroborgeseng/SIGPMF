@@ -58,7 +58,7 @@ describe('painéis de gestão (onda 4)', () => {
     unmount()
     mock(500, { detail: 'x' })
     montar(<PainelFazenda />)
-    expect(await screen.findByRole('button', { name: 'Tentar novamente' })).toBeVisible()
+    expect(await screen.findByRole('button', { name: 'Tentar de novo' })).toBeVisible()
   })
   it('formatos', () => {
     expect(mesCurto('2026-03')).toBe('mar/26')

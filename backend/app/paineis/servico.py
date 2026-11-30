@@ -150,6 +150,9 @@ def painel(db: Session, chave: str, *, competencia: str | None, secretaria: str 
             "filtros": {"competencia": competencia, "secretaria": secretaria, "caminho": caminho},
             "secretarias": [], "competencias": [], "kpis": [], "drill": None}
     base["fonte"] = fonte(db, p)
+    nomes = nomes_secretarias(db)
+    base["secretaria_nome"] = nomes.get(secretaria, secretaria) if secretaria else None
+    base["escopo_unico"] = escopo is not None and len(escopo) == 1
     if base["fonte"] is None:
         return {**base, "estado": "sem_fonte"}
     onde, prm = _filtros(p, escopo, None, [])

@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { api, ApiErro, dataHoraBR } from '../../api'
 import { ErrorBoundary } from '../../componentes'
 import { ColunasMes, Painel } from '../graficos'
-import { KpiCartao } from './KpiCartao'
+import { EstadoCompetencia, EstadoErro, EstadoSemFonte } from './estados'
+import { FiltrosPainel, SecretariaTravada, useFiltrosPainel } from './filtros'
+import { KpiCard } from './KpiCard'
 import { calcula, valorFmt } from './formato'
 import type { KpiDado, RespPainel } from './tipos'
 import './shell.css'
@@ -17,17 +18,16 @@ export function usePainel(chave: string, qs: string) {
     setE((x) => ({ ...x, erro: null, carregando: true }))
     api<RespPainel>(`/paineis/${chave}${qs ? `?${qs}` : ''}`)
       .then((d) => setE({ d, erro: null, carregando: false }))
-      .catch((err) => setE({ d: null, erro: err instanceof ApiErro && err.status === 403 ? 'Sem acesso a dados desta secretaria.' : 'Não foi possível carregar este indicador.', carregando: false }))
+      .catch((err) => setE({ d: null, erro: err instanceof ApiErro && err.status === 403 ? 'acesso' : 'carregar', carregando: false }))
   }, [chave, qs])
   useEffect(carregar, [carregar])
   return { ...e, carregar }
 }
 
 function CartaoSeguro({ k, ativo, aoClicar }: { k: KpiDado; ativo: boolean; aoClicar: () => void }) {
-  // Erro de render num cartão não derruba os outros (P04/UXD7)
   return (
     <ErrorBoundary titulo="Não foi possível carregar este indicador." chave={k}>
-      <KpiCartao k={k} ativo={ativo} aoClicar={aoClicar} />
+      <KpiCard k={k} ativo={ativo} aoClicar={aoClicar} />
     </ErrorBoundary>
   )
 }
@@ -41,21 +41,16 @@ export function EsqueletoKpis() {
   )
 }
 
-/** Shell padrão de painel (P01–P08 / UXD1–UXD10): cabeçalho com filtros na URL e selo de fonte, KPIs, drill-down em migalhas. */
-export function PainelShell({ chave, kicker, sub }: { chave: string; kicker: string; sub: string }) {
-  const [sp, setSp] = useSearchParams()
-  const qs = (() => { const c = new URLSearchParams(sp); c.delete('kpi'); return c.toString() })()
+function PainelApi({ chave, kicker, sub }: { chave: string; kicker: string; sub: string }) {
+  const f = useFiltrosPainel()
+  const qs = (() => { const c = new URLSearchParams(f.sp); c.delete('kpi'); c.delete('prazos'); return c.toString() })()
   const { d, erro, carregando, carregar } = usePainel(chave, qs)
-  const kpiSel = sp.get('kpi')
-  const muda = (alt: Record<string, string | string[] | null>) => {
-    const n = new URLSearchParams(sp)
-    for (const [k, v] of Object.entries(alt)) {
-      n.delete(k)
-      if (Array.isArray(v)) v.forEach((x) => n.append(k, x))
-      else if (v) n.set(k, v)
-    }
-    setSp(n)
-  }
+  const kpiSel = f.sp.get('kpi')
+  const emRascunho = f.estreito && f.aberto
+  const compValor = emRascunho ? (f.ler('competencia') ?? '') : (d?.filtros.competencia ?? f.sp.get('competencia') ?? '')
+  const secValor = emRascunho ? (f.ler('secretaria') ?? '') : (d?.filtros.secretaria ?? f.sp.get('secretaria') ?? '')
+  const travado = !!d && !!d.filtros.secretaria && (d.escopo_unico || d.secretarias.length <= 1)
+  const nomeTravado = d?.secretaria_nome || d?.filtros.secretaria || ''
   const titulo = d?.titulo ?? 'Painel'
   return (
     <section className="painel sk-painel" aria-labelledby="sk-titulo" lang="pt-BR">
@@ -66,43 +61,43 @@ export function PainelShell({ chave, kicker, sub }: { chave: string; kicker: str
           <p className="sutil">{sub}</p>
         </div>
         {d?.exemplo && <p className="sk-exemplo" role="note"><strong>EXEMPLO</strong> · números sintéticos, sem carga real</p>}
-        <div className="sk-filtros" role="group" aria-label="Filtros do painel">
+        <FiltrosPainel nAtivos={f.nAtivos} estreito={f.estreito} aberto={f.aberto} onAbrir={f.abrir} onAplicar={f.aplicar}>
           <label>Competência
-            <select value={d?.filtros.competencia ?? sp.get('competencia') ?? ''} onChange={(e) => muda({ competencia: e.target.value || null })} disabled={!d?.competencias.length}>
+            <select className="sk-alvo" value={compValor} onChange={(e) => f.muda({ competencia: e.target.value || null })} disabled={!d?.competencias.length}>
               {!d?.competencias.length && <option value="">—</option>}
               {[...(d?.competencias ?? [])].reverse().map((c) => <option key={c.valor} value={c.valor}>{c.rotulo}</option>)}
             </select>
           </label>
-          <label>Secretaria
-            <select value={d?.filtros.secretaria ?? ''} onChange={(e) => muda({ secretaria: e.target.value || null, caminho: [] })}
-              disabled={!d || (d.secretarias.length <= 1 && !!d.filtros.secretaria)}>
-              {(!d || d.secretarias.length > 1) && <option value="">Todas</option>}
-              {(d?.secretarias ?? []).map((s) => <option key={s} value={s}>{s}</option>)}
-            </select>
-          </label>
+          {travado ? <SecretariaTravada nome={nomeTravado} /> : (
+            <label>Secretaria
+              <select className="sk-alvo" value={secValor} onChange={(e) => f.muda({ secretaria: e.target.value || null, caminho: [] })} disabled={!d}>
+                {(!d || d.secretarias.length > 1) && <option value="">Todas</option>}
+                {(d?.secretarias ?? []).map((s) => <option key={s} value={s}>{s}</option>)}
+              </select>
+            </label>
+          )}
           <span className="selo neutro sk-fonte" data-testid="selo-fonte">
             <i aria-hidden="true" />
             {d?.fonte ? `Fonte: ${d.fonte.rotulo} · carga de ${d.fonte.carga_em ? dataHoraBR(d.fonte.carga_em) : '—'}` : 'Fonte: sem carga'}
           </span>
-        </div>
+        </FiltrosPainel>
       </header>
 
       {carregando && !d && <EsqueletoKpis />}
-      {erro && (
-        <div role="alert" className="aviso erro"><p>{erro}</p><button className="btn" onClick={carregar}>Tentar de novo</button></div>
+      {erro === 'carregar' && <EstadoErro onRetry={carregar} />}
+      {erro === 'acesso' && (
+        <div role="alert" className="aviso erro"><p>Sem acesso a dados desta secretaria.</p><button className="btn sk-alvo" onClick={carregar}>Tentar de novo</button></div>
       )}
-      {d?.estado === 'sem_fonte' && <div className="cartao sk-estado" role="status"><p>Esta área ainda não tem carga de dados.</p></div>}
+      {d?.estado === 'sem_fonte' && <EstadoSemFonte />}
       {d?.estado === 'vazio' && (
-        <div className="cartao sk-estado" role="status">
-          <p>Sem dados para esta competência.</p>
-          {d.ultima_competencia && <button type="button" className="link-btn" onClick={() => muda({ competencia: d.ultima_competencia!.valor })}>Ver última competência carregada ({d.ultima_competencia.rotulo})</button>}
-        </div>
+        <EstadoCompetencia rotulo={d.filtros.competencia ?? 'esta competência'} ultima={d.ultima_competencia?.rotulo}
+          onVer={d.ultima_competencia ? () => f.muda({ competencia: d.ultima_competencia!.valor }, { imediato: true }) : undefined} />
       )}
       {d?.estado === 'ok' && (
         <>
           <h2 className="sr-only">Indicadores</h2>
           <div className="sk-kpis">
-            {d.kpis.map((k) => <CartaoSeguro key={k.chave} k={k} ativo={(kpiSel ?? d.drill?.medida.chave) === k.chave} aoClicar={() => muda({ kpi: k.chave })} />)}
+            {d.kpis.map((k) => <CartaoSeguro key={k.chave} k={k} ativo={(kpiSel ?? d.drill?.medida.chave) === k.chave} aoClicar={() => f.muda({ kpi: k.chave }, { imediato: true })} />)}
           </div>
           {d.kpis.length > 0 && (() => {
             const k = d.kpis.find((x) => x.chave === (kpiSel ?? d.drill?.medida.chave)) ?? d.kpis[0]
@@ -114,12 +109,54 @@ export function PainelShell({ chave, kicker, sub }: { chave: string; kicker: str
             )
           })()}
           {d.drill && d.kpis.length > 0 && (
-            <DrillMigalhas d={d} kpi={d.kpis.find((k) => k.chave === kpiSel) ?? d.kpis.find((k) => k.chave === d.drill!.medida.chave) ?? d.kpis[0]} muda={muda} />
+            <DrillMigalhas d={d} kpi={d.kpis.find((k) => k.chave === kpiSel) ?? d.kpis.find((k) => k.chave === d.drill!.medida.chave) ?? d.kpis[0]}
+              muda={(alt) => f.muda(alt, { imediato: true })} />
           )}
         </>
       )}
     </section>
   )
+}
+
+export type EstadoQuadro = 'carregando' | 'erro' | 'sem_fonte' | 'vazio' | 'ok'
+
+/** Moldura dos painéis de secretaria: cabeçalho, filtros, estados §2.4.6 e o miolo (KPIs, prazos, gráficos). */
+export function PainelQuadro({ kicker, titulo, sub, estado, onRetry, children, exemplo, fonteTexto, secretariaTravada, filtros, verCargas, competenciaRotulo, ultimaRotulo, onVerUltima, className }: {
+  kicker: string; titulo: string; sub: string; estado: EstadoQuadro; onRetry: () => void; children?: ReactNode
+  exemplo?: boolean; fonteTexto?: string | null; secretariaTravada?: string | null; filtros?: ReactNode
+  verCargas?: ReactNode; competenciaRotulo?: string | null; ultimaRotulo?: string | null; onVerUltima?: () => void; className?: string
+}) {
+  return (
+    <section className={`painel sk-painel${className ? ` ${className}` : ''}`} aria-labelledby="sk-titulo" lang="pt-BR">
+      <header className="sk-cab">
+        <div className="sk-cab-txt">
+          <p className="kicker">{kicker}</p>
+          <h1 id="sk-titulo">{titulo}</h1>
+          <p className="sutil">{sub}</p>
+        </div>
+        {exemplo && <p className="sk-exemplo" role="note"><strong>EXEMPLO</strong> · números sintéticos, sem carga real</p>}
+        {secretariaTravada && <SecretariaTravada nome={secretariaTravada} />}
+        {filtros}
+        {fonteTexto && <span className="selo neutro sk-fonte" data-testid="selo-fonte"><i aria-hidden="true" />{fonteTexto}</span>}
+      </header>
+      {estado === 'carregando' && <EsqueletoKpis />}
+      {estado === 'erro' && <EstadoErro onRetry={onRetry} />}
+      {estado === 'sem_fonte' && <EstadoSemFonte acao={verCargas} />}
+      {estado === 'vazio' && <EstadoCompetencia rotulo={competenciaRotulo || 'esta competência'} ultima={ultimaRotulo} onVer={onVerUltima} />}
+      {estado === 'ok' && children}
+    </section>
+  )
+}
+
+type PropsApi = { chave: string; kicker: string; sub: string }
+type PropsQuadro = { kicker: string; titulo: string; sub: string; estado: EstadoQuadro; onRetry: () => void; children?: ReactNode
+  exemplo?: boolean; fonteTexto?: string | null; secretariaTravada?: string | null; filtros?: ReactNode; verCargas?: ReactNode
+  competenciaRotulo?: string | null; ultimaRotulo?: string | null; onVerUltima?: () => void; className?: string }
+
+/** Shell dos painéis. Com `chave`, lê /paineis/{chave}. Sem chave, a secretaria entrega o miolo (U-SEC-1). */
+export function PainelShell(props: PropsApi | PropsQuadro) {
+  if ('chave' in props) return <PainelApi chave={props.chave} kicker={props.kicker} sub={props.sub} />
+  return <PainelQuadro {...props} />
 }
 
 function DrillMigalhas({ d, kpi, muda }: { d: RespPainel; kpi: KpiDado; muda: (a: Record<string, string | string[] | null>) => void }) {
