@@ -317,7 +317,8 @@ class SqlServerConnector:
         except Exception as exc:  # noqa: BLE001
             c = categoria(exc)
             return {"ok": False, "banco": None, "erro": {"classe": c["classe"], "numero": c["numero"],
-                                                         "motivo": motivo(c["classe"], c["numero"], None, c["objeto"])}}
+                                                         "motivo": motivo(c["classe"], c["numero"], None, c["objeto"],
+                                                                          origem=c.get("origem"))}}
 
     def _erro_limpo(self, exc: Exception) -> str:
         """Mensagem clara SEM senha, usuário, host nem string de conexão."""

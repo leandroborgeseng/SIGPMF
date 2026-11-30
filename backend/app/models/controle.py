@@ -81,10 +81,12 @@ class Execucao(Base):
     ultimo_sinal_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     def registra_erro(self, exc: BaseException) -> None:
-        from app.services.diagnostico import categoria
+        from app.services.diagnostico import MARCA_POSTGRES, categoria
         c = categoria(exc)
         self.erro_classe, self.erro_numero, self.erro_tabela = c["classe"], c["numero"], c["tabela"]
-        self.erro_objeto, self.erro_local = c["objeto"], c["local"]
+        self.erro_local = c["local"]
+        # Sem coluna nova: a marca distingue o Postgres na hora de montar o motivo.
+        self.erro_objeto = MARCA_POSTGRES if c.get("origem") == "postgres" and not c["objeto"] else c["objeto"]
 
     def alerta_publico(self) -> dict | None:
         """Aviso sem falha (ex.: `tabela_vazia`), com código fixo e só nomes de tabela."""
@@ -97,10 +99,13 @@ class Execucao(Base):
     def erro_publico(self) -> dict | None:
         if self.status != "falha" or not self.erro_classe:
             return None
-        from app.services.diagnostico import motivo
+        from app.services.diagnostico import MARCA_POSTGRES, motivo
+        origem = "postgres" if self.erro_objeto == MARCA_POSTGRES else None
+        objeto = None if origem == "postgres" else self.erro_objeto
         return {"classe": self.erro_classe, "numero": self.erro_numero, "tabela": self.erro_tabela,
-                "objeto": self.erro_objeto, "local": self.erro_local,
-                "motivo": motivo(self.erro_classe, self.erro_numero, self.erro_tabela, self.erro_objeto)}
+                "objeto": objeto, "local": self.erro_local, "origem": origem,
+                "motivo": motivo(self.erro_classe, self.erro_numero, self.erro_tabela, objeto,
+                                 origem=origem, etapa=self.etapa)}
 
 
 class CheckpointCarga(Base):

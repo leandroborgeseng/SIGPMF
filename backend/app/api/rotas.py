@@ -550,7 +550,8 @@ def _diagnostica(conector: str, cfg, fallback: bool) -> dict:
             c = categoria(exc)
             r["ok"] = False
             r["estrutura"] = {"ok": False, "erro": {"classe": c["classe"], "numero": c["numero"],
-                                                    "motivo": motivo(c["classe"], c["numero"], None, c["objeto"])}}
+                                                    "motivo": motivo(c["classe"], c["numero"], None, c["objeto"],
+                                                                     origem=c.get("origem"))}}
     return r
 
 
@@ -599,7 +600,7 @@ def completa_estimativa(conector: str, req: Request, u: Usuario = Depends(admin_
         c = categoria(exc)
         audita(db, u.email, "carga_completa_estimativa_falhou", f"conector:{conector}", {"classe": c["classe"]}, _ip(req))
         raise HTTPException(502, "Não foi possível contar as linhas da origem: "
-                                 f"{motivo(c['classe'], c['numero'], c['tabela'], c['objeto'])}") from None
+                                 f"{motivo(c['classe'], c['numero'], c['tabela'], c['objeto'], origem=c.get('origem'))}") from None
 
 
 @api.post("/conectores/{conector}/completa", status_code=202)

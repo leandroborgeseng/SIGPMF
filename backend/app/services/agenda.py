@@ -553,7 +553,7 @@ def executar(db: Session, ag: Agendamento, agora: datetime | None = None, leitor
             from app.services.diagnostico import motivo as motivo_seguro
             c = categoria(exc)
             return _encerra(db, ag, "falha", f"Não foi possível consultar a origem de {nome}: "
-                                             f"{motivo_seguro(c['classe'], c['numero'], c['tabela'], c['objeto'])}.",
+                                             f"{motivo_seguro(c['classe'], c['numero'], c['tabela'], c['objeto'], origem=c.get('origem'))}.",
                             agora, resolvido=False)
         if not forcado and ag.assinatura_origem == assin and anterior in RESOLVIDOS and not _tem_indisponivel(assin):
             return _encerra(db, ag, "sem_mudanca", f"A origem de {nome} não mudou desde a última carga: nada foi lido.",
