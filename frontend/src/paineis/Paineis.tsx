@@ -8,7 +8,7 @@ import { BarrasH, Cabecalho, ColunasMes, FonteRodape, Kpi, Painel, kpi, mesCurto
 
 const SERIES_GERAL = ['kpi', 'trib_lancado_mes', 'trib_pago_mes', 'saude_atend_mes']
 const SERIES_SAUDE = ['kpi', 'saude_atend_mes', 'saude_atend_unidade', 'saude_espera_especialidade', 'saude_agend_especialidade',
-  'saude_vacina_mes', 'saude_vacina_tipo', 'saude_especialidade_sem_nome']
+  'saude_vacina_mes', 'saude_vacina_tipo', 'saude_especialidade_sem_nome', 'saude_especialidade_dicionario']
 const SERIES_FAZENDA = ['kpi', 'trib_lancado_mes', 'trib_pago_mes', 'trib_inadimplencia_tributo', 'trib_divida_ano',
   'trib_devedores_faixa', 'trib_saldo_faixa', 'trib_maiores_saldos', 'qualidade_exercicio_invalido', 'qualidade_vencimento_invalido',
   'trib_exercicio_incompleto']
@@ -77,7 +77,11 @@ export function PainelSaude() {
   const { abrir, gaveta } = useDetalhe()
   // ES2: parte dos códigos de especialidade não tem nome no cadastro da Saúde (Aux_Especialidades); o painel avisa
   const semNome = serie(d, 'saude_especialidade_sem_nome').find((p) => p.dim === 'agendamentos')?.valor ?? 0
+  const semAtend = serie(d, 'saude_especialidade_sem_nome').find((p) => p.dim === 'atendimentos')?.valor ?? 0
+  const nDic = serie(d, 'saude_especialidade_dicionario').find((p) => p.dim === 'Aux_Especialidades')?.valor
   const avisoEsp = semNome > 0 ? `${pct(semNome)} dos agendamentos com especialidade sem nome no cadastro da Saúde` : undefined
+  const avisoAtend = semAtend > 0 ? `${pct(semAtend)} dos atendimentos com especialidade sem nome no cadastro da Saúde` : undefined
+  const avisoDic = nDic != null ? `O dicionário da Saúde (Aux_Especialidades) tem ${num(nDic)} códigos.` : undefined
   return (
     <section aria-labelledby="t-saude" className="painel">
       <Cabecalho kicker="Gestão" titulo="Saúde" sub="Atendimentos, filas e vacinação — sem conteúdo clínico; grupos com menos de 5 casos ficam ocultos." atualizado={d?.atualizado_em} />
@@ -89,6 +93,7 @@ export function PainelSaude() {
             <Kpi rotulo="Vacinas aplicadas (24 meses)" valor={num(kpi(d, 'vacinas_24m'))} tom="bom" />
           </div>
           <FonteRodape fonte="SAUDE" atualizadoEm={d.procedencia?.saude_atend_mes?.fonte_atualizado_em ?? d.atualizado_em} />
+          {(avisoAtend || avisoDic) && <p className="sutil">{[avisoAtend, avisoDic].filter(Boolean).join(' · ')}</p>}
           <div className="painel-grade">
             <Painel titulo="Atendimentos por mês" nota="clique num mês para detalhar" largo fonte="SAUDE" atualizadoEm={d.procedencia?.saude_atend_mes?.fonte_atualizado_em ?? d.atualizado_em}><ColunasMes a={serie(d, 'saude_atend_mes')} rotuloA="Atendimentos" aoAbrir={(p) => abrir(consultasDoMes(p))} /></Painel>
             <Painel titulo="Atendimentos por unidade (12 meses)" fonte="SAUDE" atualizadoEm={d.atualizado_em}><BarrasH pontos={serie(d, 'saude_atend_unidade')} rotulo="Atendimentos por unidade"
@@ -103,7 +108,7 @@ export function PainelSaude() {
               aoAbrir={(v) => abrir({ ...VACINA, titulo: v, sub: `Doses aplicadas. ${SO_HISTORICO}.`, fixos: { tipo: 'vacina', vacina: v }, caminho: ['ano', 'mes', 'unidade', 'bairro', 'faixa'] })} /></Painel>
             <Painel titulo="Vacinação por mês" largo fonte="SAUDE" atualizadoEm={d.atualizado_em}><ColunasMes a={serie(d, 'saude_vacina_mes')} rotuloA="Doses" meses={24}
               aoAbrir={(p) => abrir({ ...VACINA, titulo: `Doses em ${mesCurto(p)}`, fixos: { tipo: 'vacina', ...doPeriodo(p) }, caminho: ['vacina', 'unidade', 'bairro', 'faixa'] })} /></Painel>
-            <Painel titulo="Explorar os atendimentos" nota="clique numa linha para descer de nível" largo fonte="SAUDE" atualizadoEm={d.atualizado_em}>
+            <Painel titulo="Explorar os atendimentos" nota={[avisoAtend, avisoDic, 'clique numa linha para descer de nível'].filter(Boolean).join(' · ')} largo fonte="SAUDE" atualizadoEm={d.atualizado_em}>
               <DrillCubo {...CONSULTA} fixos={{ tipo: 'consulta' }} caminho={['ano', 'mes', 'especialidade', 'unidade', 'bairro', 'faixa']} nomeArquivo="atendimentos" />
             </Painel>
           </div>

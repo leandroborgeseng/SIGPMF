@@ -50,6 +50,7 @@ describe('painéis de gestão (onda 4)', () => {
     expect(within(lista).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['PS Norte9,8 mil', 'UBS Centro6,1 mil'])
     expect(screen.getAllByText(/Sem dados ainda/).length).toBeGreaterThan(0)  // agendamentos vazios
     expect(screen.getByText('41,2% dos agendamentos com especialidade sem nome no cadastro da Saúde')).toBeVisible()  // ES2
+    expect(screen.getAllByText(/12,5% dos atendimentos com especialidade sem nome no cadastro da Saúde/).length).toBeGreaterThan(0)
   })
   it('fazenda: exercício e vencimento fora da faixa aparecem na qualidade', async () => {
     mock(200, {

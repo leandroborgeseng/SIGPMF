@@ -27,7 +27,7 @@ from app.silver.faixa_lancamento import (
     filtro_publico,
     resumo_fora,
 )
-from app.silver.fatos import NOMES_TRIBUTO, nomes, rotulo_especialidade
+from app.silver.fatos import NOMES_TRIBUTO, nomes, percentual_sem_nome, rotulo_especialidade
 
 MINIMO_CELULA = 5
 G1 = literal_column("1")  # GROUP BY pela 1ª coluna do SELECT (SQLAlchemy 2.1 não aceita o inteiro)
@@ -145,7 +145,8 @@ def _qualidade_especialidade(db: Session, add, especialidades: dict) -> None:
         col = modelo.especialidade
         sem_nome = (col.is_not(None) & col.not_in(conhecidos)) if conhecidos else col.is_not(None)
         total, faltando = db.execute(select(func.count(), func.count().filter(sem_nome))).one()
-        add("saude_especialidade_sem_nome", round(100.0 * faltando / total, 1) if total else 0, dim=rotulo)
+        add("saude_especialidade_sem_nome", percentual_sem_nome(int(total or 0), int(faltando or 0)), dim=rotulo)
         for cod, n in db.execute(select(col, func.count()).where(sem_nome).group_by(G1).order_by(func.count().desc()).limit(30)):
             if n >= MINIMO_CELULA:
                 add("saude_especialidade_codigo_sem_nome", n, dim=f"{tabela} · código {cod}")
+    add("saude_especialidade_dicionario", len(conhecidos), dim="Aux_Especialidades")

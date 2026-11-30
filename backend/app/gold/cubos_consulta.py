@@ -149,6 +149,9 @@ def _enriquecer(db: Session, cubo: str, agrupar: list[str], bruto: dict) -> dict
         from app.silver.faixa_lancamento import avisos_exercicio_incompleto, contagens_publicas
         hoje = date.today()
         r["avisos"] = avisos_exercicio_incompleto(contagens_publicas(db, hoje), hoje.year)
+    if cubo == "saude":
+        from app.silver.fatos import nota_especialidades
+        r["nota"] = nota_especialidades(db)
     if cubo == "empresas":
         from app.silver.faixa_lancamento import aviso_debito_sil
         aviso = aviso_debito_sil(db)
