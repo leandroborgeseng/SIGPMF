@@ -6,13 +6,15 @@ export class ApiErro extends Error {
   }
 }
 
-/** Texto legível do erro. detail string entra direto; objeto só contribui se tiver message/msg/detail em texto. */
+/** Texto legível do erro. Prioriza `mensagem` (topo ou em detail); detail string entra direto; objeto também contribui com message/msg/detail. */
 function textoDetalhe(corpo: unknown): string | null {
   if (!corpo || typeof corpo !== 'object') return null
-  const detail = (corpo as { detail?: unknown }).detail
-  if (typeof detail === 'string') return detail
-  if (detail && typeof detail === 'object' && !Array.isArray(detail)) {
-    const o = detail as Record<string, unknown>
+  const d = corpo as { detail?: unknown; mensagem?: unknown }
+  if (typeof d.mensagem === 'string') return d.mensagem
+  if (typeof d.detail === 'string') return d.detail
+  if (d.detail && typeof d.detail === 'object' && !Array.isArray(d.detail)) {
+    const o = d.detail as Record<string, unknown>
+    if (typeof o.mensagem === 'string') return o.mensagem
     for (const k of ['message', 'msg', 'detail'] as const) {
       if (typeof o[k] === 'string') return o[k]
     }
