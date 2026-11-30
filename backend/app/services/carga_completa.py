@@ -1237,9 +1237,9 @@ def marca_dagua(db: Session, sistema: str, tabela: str):
 
 
 def _executa_incremental(db: Session, ex: Execucao, conector: str, sistema: str, leitor) -> None:
-    """IN2: lê só as linhas com campo incremental >= marca d'água (keyset em memória, sem checkpoint nem COUNT
-    DISTINCT da chave: a unicidade já foi verificada na última carga completa). Tabela sem campo incremental na
-    política, ou sem histórico na bronze, é lida por inteiro. Exclusões na origem ficam para a completa periódica."""
+    """IN2: lê só as linhas com campo incremental >= marca d'água. A conta corrente grava o keyset v2 a cada lote:
+    a agenda da dívida é incremental, e sem esse checkpoint uma queda (20047) não deixava de onde retomar.
+    As demais tabelas seguem com o keyset em memória. Exclusões na origem ficam para a completa periódica."""
     s = get_settings()
     pol = politica(sistema)
     tabelas = cc.tabelas_do_conector(sistema)
@@ -1273,7 +1273,19 @@ def _executa_incremental(db: Session, ex: Execucao, conector: str, sistema: str,
                     else f"{sistema}.{t}: sem campo incremental ou sem histórico na bronze, leitura completa da tabela")))
             ex.tabela_atual = t
             db.commit()
-            ultima = None
+            cp_cc = None
+            if dcc.protegida(sistema, t):
+                cp_cc = dcc._cp(db, criar=True)
+                if cp_cc.concluida:
+                    cp_cc.concluida = False
+                    cp_cc.ultima_chave = None
+                    cp_cc.posicao = 0
+                    db.commit()
+                    ultima = None
+                else:
+                    ultima = abre_cursor(sistema, t, cp_cc.ultima_chave)
+            else:
+                ultima = None
             while True:
                 db.refresh(ex)
                 if ex.cancelar:
@@ -1288,10 +1300,10 @@ def _executa_incremental(db: Session, ex: Execucao, conector: str, sistema: str,
                 _subetapa_leitura(ex.id, t, ex.processadas_etapa, None)
                 try:
                     if dcc.protegida(sistema, t):
-                        conn, (brutas, ultima, _persistido) = dcc.ler_com_retry(
+                        conn, (brutas, ultima, persistido) = dcc.ler_com_retry(
                             leitor, conn, sistema, t, pol, ultima, s.carga_lote, desde=desde, ex_id=ex.id)
                     else:
-                        brutas, ultima, _persistido = le_proxima_pagina(
+                        brutas, ultima, persistido = le_proxima_pagina(
                             leitor, conn, sistema, t, pol, ultima, s.carga_lote, desde=desde)
                 except dcc.QuedaConexao:
                     ex.pausa_motivo, ex.tabela_atual = "queda_origem_20047", None
@@ -1307,6 +1319,15 @@ def _executa_incremental(db: Session, ex: Execucao, conector: str, sistema: str,
                         setattr(ex, k, (getattr(ex, k) or 0) + c[k])
                 ex.processadas_etapa = (ex.processadas_etapa or 0) + len(linhas)
                 ex.atualizado_em = datetime.now(UTC)
+                if cp_cc is not None and persistido is not None:
+                    cp_cc.ultima_chave = persistido
+                    cp_cc.posicao = (cp_cc.posicao or 0) + len(linhas)
+                    cp_cc.execucao_id = ex.id
+                    cp_cc.concluida = False
+                    cp_cc.atualizado_em = datetime.now(UTC)
+                if cp_cc is not None and len(brutas) < s.carga_lote:
+                    cp_cc.concluida = True
+                    cp_cc.atualizado_em = datetime.now(UTC)
                 db.commit()
                 parcial = _parcial(conn)
                 if parcial is not None:

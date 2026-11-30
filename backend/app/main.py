@@ -80,11 +80,13 @@ def bootstrap_admin() -> None:
 
 
 def interromper_cargas_orfas() -> int:
-    """Startup: carga completa em_andamento sem processo vivo (trava livre) vira 'interrompida' (CC7)."""
+    """Startup: carga completa em_andamento sem processo vivo (trava livre) vira 'interrompida' (CC7).
+    A carga do CSV físico da SIL, parada além de CARGA_ALERTA_MIN, também."""
     from app.services.carga_completa import interromper_orfas
+    from app.services.carga_sil_imoveis import interromper_orfas as interromper_sil_imoveis
     db = SessionLocal()
     try:
-        return interromper_orfas(db)
+        return interromper_orfas(db) + interromper_sil_imoveis(db)
     finally:
         db.close()
 
