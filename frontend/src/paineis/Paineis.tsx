@@ -10,7 +10,8 @@ const SERIES_GERAL = ['kpi', 'trib_lancado_mes', 'trib_pago_mes', 'saude_atend_m
 const SERIES_SAUDE = ['kpi', 'saude_atend_mes', 'saude_atend_unidade', 'saude_espera_especialidade', 'saude_agend_especialidade',
   'saude_vacina_mes', 'saude_vacina_tipo', 'saude_especialidade_sem_nome']
 const SERIES_FAZENDA = ['kpi', 'trib_lancado_mes', 'trib_pago_mes', 'trib_inadimplencia_tributo', 'trib_divida_ano',
-  'trib_devedores_faixa', 'trib_saldo_faixa', 'trib_maiores_saldos', 'qualidade_exercicio_invalido', 'qualidade_vencimento_invalido']
+  'trib_devedores_faixa', 'trib_saldo_faixa', 'trib_maiores_saldos', 'qualidade_exercicio_invalido', 'qualidade_vencimento_invalido',
+  'trib_exercicio_incompleto']
 
 const CONSULTA = { cubo: 'saude', medidas: ['eventos'], ocultar: ['vacina', 'tipo'] }
 const AGENDAMENTO = { cubo: 'saude', ocultar: ['vacina', 'tipo'] }
@@ -121,6 +122,7 @@ export function PainelFazenda() {
   const top10 = [...top].sort((a, b) => b.valor - a.valor).slice(0, 10).reduce((s, p) => s + p.valor, 0)
   const qExercicio = avisoFaixa(d, 'qualidade_exercicio_invalido', 'Exercício inválido na origem (Financeiro)')
   const qVencimento = avisoFaixa(d, 'qualidade_vencimento_invalido', 'Vencimento inválido')
+  const incompletos = serie(d, 'trib_exercicio_incompleto').map((p) => p.dim).filter(Boolean)
   return (
     <section aria-labelledby="t-fazenda" className="painel">
       <Cabecalho kicker="Gestão" titulo="Fazenda" sub="Arrecadação, inadimplência e dívida ativa. Devedores por imóvel, sem identificação." atualizado={d?.atualizado_em} />
@@ -135,10 +137,11 @@ export function PainelFazenda() {
             <Kpi rotulo="Inscrições protestadas" valor={num(kpi(d, 'protestadas'))} />
           </div>
           <FonteRodape fonte="FINANCEIRO · DIVIDA" atualizadoEm={d.atualizado_em} />
-          {(qExercicio || qVencimento) && (
+          {(qExercicio || qVencimento || incompletos.length > 0) && (
             <div>
               {qExercicio && <p className="sutil">{qExercicio}</p>}
               {qVencimento && <p className="sutil">{qVencimento}</p>}
+              {incompletos.map((t) => <p key={t} className="sutil">{t}</p>)}
             </div>
           )}
           <div className="painel-grade">

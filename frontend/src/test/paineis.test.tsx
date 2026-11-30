@@ -64,6 +64,17 @@ describe('painéis de gestão (onda 4)', () => {
     expect(await screen.findByText('Exercício inválido na origem (Financeiro): 2 lançamentos, R$ 30')).toBeVisible()
     expect(screen.getByText('Vencimento inválido: 1 lançamentos, R$ 7')).toBeVisible()
   })
+  it('fazenda: exercício incompleto na fonte não aparece como queda', async () => {
+    mock(200, {
+      atualizado_em: null,
+      series: {
+        ...SERIES,
+        trib_exercicio_incompleto: [k('Exercício 2026 de IPTU incompleto na fonte (Financeiro)', 1)],
+      },
+    })
+    montar(<PainelFazenda />)
+    expect(await screen.findByText('Exercício 2026 de IPTU incompleto na fonte (Financeiro)')).toBeVisible()
+  })
   it('fazenda: onde está o dinheiro e erro com tentar de novo', async () => {
     mock(200, { atualizado_em: null, series: SERIES })
     const { unmount } = montar(<PainelFazenda />)

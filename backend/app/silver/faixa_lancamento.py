@@ -74,6 +74,35 @@ def filtro_publico(hoje: date | None = None):
     )
 
 
+def nome_tributo(codigo: str | None) -> str:
+    from app.silver.fatos import NOMES_TRIBUTO
+    chave = codigo or ""
+    return NOMES_TRIBUTO.get(chave, chave or "Outro")
+
+
+def contagens_publicas(db: Session, hoje: date | None = None) -> dict[tuple[str, int], int]:
+    """Parcelas públicas por nome do tributo e exercício. Fora da faixa não entra na comparação."""
+    hoje = hoje or date.today()
+    rows = db.execute(select(Lancamento.tributo, Lancamento.exercicio, func.count()).where(filtro_publico(hoje))
+                      .group_by(Lancamento.tributo, Lancamento.exercicio))
+    return {(nome_tributo(t), int(ex)): int(n) for t, ex, n in rows}
+
+
+def avisos_exercicio_incompleto(contagens: dict[tuple[str, int], int], ano: int) -> list[str]:
+    """O exercício corrente com menos de 20% das parcelas do anterior ainda não fechou na fonte."""
+    por: dict[str, dict[int, int]] = {}
+    for (trib, exercicio), n in contagens.items():
+        por.setdefault(str(trib), {})[int(exercicio)] = int(n)
+    avisos = []
+    for trib in sorted(por):
+        anterior = por[trib].get(ano - 1, 0)
+        if anterior <= 0:
+            continue
+        if por[trib].get(ano, 0) < 0.20 * anterior:
+            avisos.append(f"Exercício {ano} de {trib} incompleto na fonte (Financeiro)")
+    return avisos
+
+
 def resumo_fora(db: Session, hoje: date | None = None) -> dict[str, tuple[int, float]]:
     """Contagem e soma dos lançamentos fora da faixa. Uma linha pode entrar nos dois."""
     hoje = hoje or date.today()

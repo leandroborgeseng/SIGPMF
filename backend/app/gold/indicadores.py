@@ -20,7 +20,7 @@ from app.models.camadas import (
     UnidadeSaude,
     Vacinacao,
 )
-from app.silver.faixa_lancamento import filtro_publico, resumo_fora
+from app.silver.faixa_lancamento import avisos_exercicio_incompleto, contagens_publicas, filtro_publico, resumo_fora
 from app.silver.fatos import NOMES_TRIBUTO, nomes, rotulo_especialidade
 
 MINIMO_CELULA = 5
@@ -83,6 +83,8 @@ def reconstruir(db: Session) -> dict[str, int]:
             add("saude_espera_especialidade", round(float(media), 1) if media is not None else 0, dim=nome)
     _qualidade_especialidade(db, add, dims["especialidades"])
     _qualidade_lancamentos(db, add, hoje)
+    for msg in avisos_exercicio_incompleto(contagens_publicas(db, hoje), ano):
+        add("trib_exercicio_incompleto", 1, dim=msg)
     # ---- Fazenda
     for p, lan, pg in db.execute(select(_mes(Lancamento.vencimento), func.sum(Lancamento.valor), func.sum(Lancamento.valor_pago))
                                  .where(publico, Lancamento.vencimento.is_not(None)).group_by(G1)):
