@@ -1,7 +1,7 @@
 """Faixa pública dos lançamentos do Financeiro.
 
 O exercício e o vencimento fora da faixa continuam na bronze e na prata, sem correção automática.
-Cubo, KPIs do painel tributário e a ficha do cidadão só leem o que passa nestas funções.
+Cubo, KPIs do painel tributário, a ficha e a conta pública do portal só leem o que passa nestas funções.
 """
 from datetime import date
 

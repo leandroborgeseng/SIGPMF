@@ -25,6 +25,7 @@ from app.connectors.sqlserver.politicas import TabelaRecusada, politica
 from app.core.audit import audita
 from app.core.config import VERSION, get_settings
 from app.core.db import get_db
+from app.core.permissoes import permissoes_de
 from app.core.security import ADMIN, CARGA, confere_senha, cria_token, hash_senha, usuario_atual
 from app.explorador.servico import QUAR_OCULTA
 from app.gold import visao
@@ -131,12 +132,13 @@ def login(dados: LoginIn, req: Request, db: Session = Depends(get_db)):
         audita(db, dados.login[:200], "login_falha", "auth", ip=_ip(req))
         raise HTTPException(401, "Usuário ou senha inválidos")
     audita(db, u.email, "login", "auth", ip=_ip(req))
-    return {"access_token": cria_token(u), "token_type": "bearer", "perfil": u.perfil, "nome": u.nome}
+    return {"access_token": cria_token(u), "token_type": "bearer", "perfil": u.perfil, "nome": u.nome,
+            "permissoes": permissoes_de(u.perfil)}
 
 
 @api.get("/auth/me")
 def me(u: Usuario = Depends(usuario_atual)):
-    return {"email": u.email, "nome": u.nome, "perfil": u.perfil}
+    return {"email": u.email, "nome": u.nome, "perfil": u.perfil, "permissoes": permissoes_de(u.perfil)}
 
 
 # ---------- Dashboard ----------
