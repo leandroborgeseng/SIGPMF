@@ -11,7 +11,7 @@ type Bairro = { bairro_id: number; bairro: string } & Record<string, number | st
 type Destaque = { bairro: string; medida: string; valor: number; z: number; sinal: 'bom' | 'ruim' | null; frase: string }
 type Correlacao = { a: string; b: string; r: number; bairros: number; frase: string }
 type Achado = { id: string; titulo: string; valor: number; formato: Formato; detalhe: string; areas: string[]; acao: string | null }
-type Resp = { calculado: boolean; gerado_em?: string; medidas: Medida[]; bairros: Bairro[]; destaques: Destaque[]; correlacoes: Correlacao[]; cidade: Achado[] }
+type Resp = { calculado: boolean; gerado_em?: string; medidas: Medida[]; bairros: Bairro[]; destaques: Destaque[]; correlacoes: Correlacao[]; cidade: Achado[]; aviso_debito?: string | null }
 type Estado = { em_andamento: { passo: string | null } | null }
 
 const valida = (r: unknown): r is Resp => !!r && typeof r === 'object' && Array.isArray((r as Resp).bairros) && Array.isArray((r as Resp).cidade)
@@ -258,6 +258,7 @@ export function PainelCruzamentos() {
                   </div>
                   <label className="cz-busca">Buscar bairro <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} /></label>
                 </div>
+                {d.aviso_debito && CONJUNTOS[conjunto].nome === 'Empresas' && <p className="sutil">{d.aviso_debito}</p>}
                 <div className="agenda-rolagem">
                   <table className="drill-tabela cz-calor">
                     <caption className="sr-only">Medidas por bairro</caption>

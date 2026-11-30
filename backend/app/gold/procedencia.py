@@ -41,6 +41,7 @@ _PREFIXOS = (
     ("trib_exercicio", "FINANCEIRO"),
     ("qualidade_exercicio", "FINANCEIRO"),
     ("qualidade_vencimento", "FINANCEIRO"),
+    ("qualidade_debito", "SIL"),
     ("kpi", "OURO"),
 )
 

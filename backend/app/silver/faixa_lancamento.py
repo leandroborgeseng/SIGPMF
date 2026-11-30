@@ -8,7 +8,7 @@ from datetime import date
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.models.camadas import Lancamento
+from app.models.camadas import EmpresaSil, Lancamento
 
 EXERCICIO_MIN = 1990
 VENCIMENTO_MIN = 1990
@@ -101,6 +101,27 @@ def avisos_exercicio_incompleto(contagens: dict[tuple[str, int], int], ano: int)
         if por[trib].get(ano, 0) < 0.20 * anterior:
             avisos.append(f"Exercício {ano} de {trib} incompleto na fonte (Financeiro)")
     return avisos
+
+
+MINIMO_EMPRESAS_DEBITO = 1000
+LIMIAR_DEBITO = 0.99
+AVISO_DEBITO = "Indicador de débito da SIL em verificação"
+
+
+def mensagem_debito(total: int, com_debito: int) -> str | None:
+    """99% ou mais com débito, em pelo menos 1.000 empresas: o indicador não entra na tela."""
+    if total < MINIMO_EMPRESAS_DEBITO:
+        return None
+    if com_debito / total >= LIMIAR_DEBITO:
+        return AVISO_DEBITO
+    return None
+
+
+def aviso_debito_sil(db: Session) -> str | None:
+    """Última leitura da prata. Não altera possui_debito."""
+    total, com = db.execute(select(func.count(), func.count().filter(EmpresaSil.possui_debito.is_(True)))
+                            .select_from(EmpresaSil)).one()
+    return mensagem_debito(int(total or 0), int(com or 0))
 
 
 def resumo_fora(db: Session, hoje: date | None = None) -> dict[str, tuple[int, float]]:

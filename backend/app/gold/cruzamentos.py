@@ -272,10 +272,26 @@ def tudo(db: Session) -> dict:
         return {"calculado": False, "medidas": [], "bairros": [], "destaques": [], "correlacoes": [], "cidade": []}
     gen = geracao(db) or ""
     if gen in _cache:
-        return _cache[gen]
+        return _com_aviso_debito(db, _cache[gen])
     linhas = matriz(db)
     r = {"calculado": True, "gerado_em": gen, "medidas": [{"chave": k, "nome": v[0], "formato": v[1], "bom": v[2]} for k, v in MEDIDAS.items()],
          "bairros": linhas, "destaques": destaques(linhas), "correlacoes": correlacoes(linhas), "cidade": cidade(db)}
     _cache.clear()
     _cache[gen] = r
-    return r
+    return _com_aviso_debito(db, r)
+
+
+def _com_aviso_debito(db: Session, r: dict) -> dict:
+    """O percentual e a contagem de empresas com débito saem da tela quando a SIL marcou quase todas."""
+    from app.silver.faixa_lancamento import aviso_debito_sil
+    if not r.get("calculado"):
+        return r
+    aviso = aviso_debito_sil(db)
+    if not aviso:
+        return {**r, "aviso_debito": None}
+    return {
+        **r,
+        "aviso_debito": aviso,
+        "bairros": [{**b, "pct_empresas_debito": None} for b in r.get("bairros") or []],
+        "cidade": [c for c in r.get("cidade") or [] if c.get("id") != "fornecedor_debito"],
+    }

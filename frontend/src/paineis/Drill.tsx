@@ -173,7 +173,7 @@ export function DrillCubo({ cubo, fixos = {}, caminho, medidas, mesAte, ocultar,
         </div>
       )}
       {!dim ? <p className="sutil">Este é o nível mais detalhado disponível.</p> : !r ? <p className="sutil">Carregando…</p> : linhas.length === 0 ? (
-        <p className="vazio">{r.ocultos ? 'Este recorte tem menos de 5 pessoas e não é mostrado, para não identificar ninguém.' : 'Sem dados neste recorte.'}</p>
+        r.aviso_debito ? null : <p className="vazio">{r.ocultos ? 'Este recorte tem menos de 5 pessoas e não é mostrado, para não identificar ninguém.' : 'Sem dados neste recorte.'}</p>
       ) : (
         <>
           {ehTempo && (
