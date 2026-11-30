@@ -480,6 +480,7 @@ NAO_PESSOAIS = {("GET", "/api/gold/ficha/fontes"),   # operação, catálogo, ag
     ("POST", "/api/conectores/{base_id:int}/executar"), ("POST", "/api/conectores/{conector}/diagnostico"),
     ("POST", "/api/conectores/diagnostico"), ("GET", "/api/conectores/{conector}/completa"),
     ("GET", "/api/conectores/{conector}/completa/estimativa"), ("POST", "/api/conectores/{conector}/completa"),
+    ("POST", "/api/conectores/{conector}/historica"),
     ("GET", "/api/conectores/{conector}/completa/quarentena"), ("POST", "/api/conectores/{conector}/completa/retomar-camadas"),
     ("POST", "/api/conectores/{conector}/completa/camadas-parcial"),
     ("POST", "/api/conectores/{conector}/completa/cancelar"), ("GET", "/api/sistema/recursos"),

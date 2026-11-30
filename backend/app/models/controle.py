@@ -120,6 +120,8 @@ class CheckpointCarga(Base):
     atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # IN1 (0027): maior data de alteração já lida da tabela (sem fuso, como a origem). Não é zerada no fim do ciclo.
     marca_dagua: Mapped[datetime | None] = mapped_column(DateTime(timezone=False))
+    # 0053: fatia do backfill da conta corrente (cursor versionado + fim exclusivo do mês). Nulo nas demais tabelas.
+    backfill: Mapped[dict | None] = mapped_column(JSONType)
 
 
 class Log(Base):

@@ -40,6 +40,7 @@ def _ex(db, **kw):
     ("carga_municipe_amostra", None, "Amostra"), ("amostra_gestaoescolar", None, "Amostra"),
     ("amostra_conector", "completa", "Amostra"),  # amostra nunca vira "Carga completa", mesmo com modo preenchido
     ("carga_completa_conector", "incremental", "Incremental"), ("carga_completa_conector", "completa", "Carga completa"),
+    ("carga_completa_conector", "historica", "Carga histórica"),
     ("carga_completa_conector", None, "Carga completa")])
 def test_ct15_tipo_real_da_execucao(limpo, tipo, modo, esperado):
     e = _ex(limpo, tipo=tipo, modo=modo, lidos=10, lotes=1)

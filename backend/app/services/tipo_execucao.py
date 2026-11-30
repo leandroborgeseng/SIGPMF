@@ -6,7 +6,7 @@ import re
 
 from app.models.controle import Execucao
 
-AMOSTRA, INCREMENTAL, COMPLETA = "Amostra", "Incremental", "Carga completa"
+AMOSTRA, INCREMENTAL, COMPLETA, HISTORICA = "Amostra", "Incremental", "Carga completa", "Carga histórica"
 _RE_FIM_MAX = re.compile(r"\bfim=max_lotes\b")
 _RE_LOTES = re.compile(r"\blotes=(\d+)\b")
 _RE_PARCIAL = re.compile(r"^parcial: (\d+) lote\(s\) lido\(s\)")
@@ -24,6 +24,8 @@ def tipo_texto(ex: Execucao) -> str:
     tipo = ex.tipo or ""
     if tipo in _tipos_amostra() or "amostra" in tipo:
         return AMOSTRA  # uma amostra nunca aparece como "Carga completa"
+    if ex.modo == "historica":
+        return HISTORICA
     return INCREMENTAL if ex.modo == "incremental" or "incremental" in tipo else COMPLETA
 
 

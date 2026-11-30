@@ -45,7 +45,7 @@ from app.services.diagnostico import linha_json
 from app.silver import processamento
 
 TIPO = "carga_completa_conector"
-MODOS = ("completa", "incremental")
+MODOS = ("completa", "incremental", "historica")
 MSG_CAMADAS_MANTIDAS = "Nada mudou nas entradas da prata e do ouro: reconstrução pulada (resultado idêntico)."
 CONECTORES_COMPLETA = ("saude", "cemiterio", "iptu", "divida", "financeiro", "sil", "senior")
 NOMES = {"saude": "Saúde", "cemiterio": "Cemitério", "iptu": "IPTU", "divida": "Dívida ativa", "financeiro": "Financeiro",
@@ -553,6 +553,8 @@ def iniciar(db: Session, usuario: str, conector: str, somente_camadas: bool = Fa
     """IN2: modo 'completa' relê a origem inteira (keyset + checkpoint); 'incremental' só o alterado desde a marca d'água."""
     if modo not in MODOS:
         raise ValueError(f"Modo de carga inválido: {modo!r}")
+    if modo == "historica" and conector != "divida":
+        raise Bloqueado("A carga histórica por fatia existe só para a dívida.")
     sistema = _sistema(conector)
     if not somente_camadas and modo == "completa":
         bloqueio = mensagem_cursor_bloqueado(db, sistema)
@@ -705,6 +707,9 @@ def rodar(ex_id: int, conector: str, trava, leitor=None, db: Session | None = No
                                                                       "da bronze (sem reler a origem)"))
                 db.commit()
                 _camadas(db, ex, conector, sistema, pode_pular=False)  # pedido explícito: sempre reconstrói
+            elif ex.modo == "historica":
+                from app.services import carga_divida_cc as dcc
+                dcc.executa(db, ex, conector, sistema, leitor or leitor_padrao(conector, db))
             elif ex.modo == "incremental":
                 if conector in cc.CONECTORES_API:
                     db.add(Log(execucao_id=ex.id, nivel="INFO", mensagem=f"Base da API SIL: {cc.base_sil_log()}"))
@@ -871,6 +876,9 @@ def _registra_origem(ex_id: int, conector: str, db: Session, sistema: str, tabel
         if modo == "completa":
             prova = ("Nesta leitura a unicidade e a ausência de NULL vêm do catálogo da PK habilitada "
                      "(sys.indexes, sys.index_columns, sys.columns). ")
+        elif modo == "historica":
+            prova = ("Nesta carga histórica não há COUNT, DISTINCT nem novo catálogo; "
+                     "as páginas seguem a mesma PK dentro da fatia de Data_Movimentacao. ")
         else:
             prova = ("Nesta leitura incremental não há COUNT, DISTINCT nem novo catálogo; "
                      "as páginas seguem a mesma PK a partir da marca d'água. ")
@@ -941,6 +949,12 @@ def _camadas(db: Session, ex: Execucao, conector: str, sistema: str, pode_pular:
                                                  f"{NOMES[conector]}: {resumo}. Não é carga completa: o checkpoint "
                                                  "continua aberto e a próxima carga segue de onde parou.",
                          {"camadas_parcial": True, "ate": parcial_ate})
+    if ex.modo == "historica":
+        # A fatia que fecha o buraco é o único momento em que a histórica reconstrói prata/ouro (~3 h).
+        # Não há reconciliação com COUNT(*) da origem: a conta corrente não é contada.
+        return _finaliza(db, ex, "sucesso",
+                         f"Carga histórica de {NOMES[conector]} concluída (conta corrente na janela da incremental): "
+                         f"{lido} {resumo}")
     if ex.modo == "incremental":  # a reconciliação compara com o COUNT(*) da última completa: não vale aqui
         return _finaliza(db, ex, "sucesso", f"Carga incremental de {NOMES[conector]} concluída: {lido} {resumo}")
     rec = reconciliacao(db, sistema)
@@ -1052,12 +1066,14 @@ def mensagem_cursor_bloqueado(db: Session, sistema: str) -> str | None:
 
 
 def le_proxima_pagina(leitor, conn, sistema: str, tabela: str, pol, cursor: tuple | None, limite: int,
-                      desde: tuple | None = None):
+                      desde: tuple | None = None, ate: tuple | None = None):
     """Lê uma página. Devolve (linhas, próximo cursor em memória, JSON para o checkpoint ou None)."""
     spec = keyset_de(sistema, tabela)
     kw = {}
     if desde is not None:
         kw["desde"] = desde
+    if ate is not None:
+        kw["ate"] = ate
     if spec:
         kw["alinhada"] = True
     brutas = leitor.ler_pagina(conn, tabela, pol, ordem(sistema, tabela), cursor, limite, **kw)
@@ -1236,15 +1252,25 @@ def _executa_incremental(db: Session, ex: Execucao, conector: str, sistema: str,
     conn = leitor.abrir()
     pulso = _pulso_leitura(ex.id)  # D1: sinal a cada 30 s mesmo com a origem lenta
     try:
+        from app.services import carga_divida_cc as dcc
         for t in tabelas:
             m = MAPEAMENTOS[(sistema, t)]
             cols = pol.colunas_select(t)
             campo = m.get("campo_incremental")
-            marca = marca_dagua(db, sistema, t) if campo and campo in cols else None
-            desde = (campo, marca) if marca is not None else None
-            db.add(Log(execucao_id=ex.id, nivel="INFO", mensagem=(
-                f"{sistema}.{t}: incremental desde {marca:%Y-%m-%d %H:%M} ({campo})" if desde
-                else f"{sistema}.{t}: sem campo incremental ou sem histórico na bronze, leitura completa da tabela")))
+            especial = dcc.desde_conta_corrente(db, ex.id, sistema, t, campo, cols)
+            if especial is not None:
+                desde, aviso = especial
+                if aviso:
+                    db.add(Log(execucao_id=ex.id, nivel="WARN", mensagem=aviso))
+                db.add(Log(execucao_id=ex.id, nivel="INFO", mensagem=(
+                    f"{sistema}.{t}: incremental na janela de {dcc.janela_dias()} dias "
+                    f"desde {desde[1]:%Y-%m-%d} ({desde[0]})")))
+            else:
+                marca = marca_dagua(db, sistema, t) if campo and campo in cols else None
+                desde = (campo, marca) if marca is not None else None
+                db.add(Log(execucao_id=ex.id, nivel="INFO", mensagem=(
+                    f"{sistema}.{t}: incremental desde {marca:%Y-%m-%d %H:%M} ({campo})" if desde
+                    else f"{sistema}.{t}: sem campo incremental ou sem histórico na bronze, leitura completa da tabela")))
             ex.tabela_atual = t
             db.commit()
             ultima = None
@@ -1260,8 +1286,16 @@ def _executa_incremental(db: Session, ex: Execucao, conector: str, sistema: str,
                     return _finaliza(db, ex, "pausada", f"Carga incremental pausada: {disco}")
                 sinal_de_vida(ex.id, "leitura", ex.processadas_etapa, None)
                 _subetapa_leitura(ex.id, t, ex.processadas_etapa, None)
-                brutas, ultima, _persistido = le_proxima_pagina(
-                    leitor, conn, sistema, t, pol, ultima, s.carga_lote, desde=desde)
+                try:
+                    if dcc.protegida(sistema, t):
+                        conn, (brutas, ultima, _persistido) = dcc.ler_com_retry(
+                            leitor, conn, sistema, t, pol, ultima, s.carga_lote, desde=desde, ex_id=ex.id)
+                    else:
+                        brutas, ultima, _persistido = le_proxima_pagina(
+                            leitor, conn, sistema, t, pol, ultima, s.carga_lote, desde=desde)
+                except dcc.QuedaConexao:
+                    ex.pausa_motivo, ex.tabela_atual = "queda_origem_20047", None
+                    return _finaliza(db, ex, "pausada", dcc.MSG_PAUSA)
                 boas, pulos = separa_pulos_sil(brutas)
                 linhas = [linha_json(r, cols) for r in boas]
                 if brutas:
@@ -1286,5 +1320,8 @@ def _executa_incremental(db: Session, ex: Execucao, conector: str, sistema: str,
         _fim_etapa(db, ex, "leitura", t_leitura, {"lidos": ex.lidos, "novos": ex.novos, "modo": "incremental"})
     finally:
         pulso.__exit__(None, None, None)
-        conn.close()
+        try:
+            conn.close()
+        except Exception:  # noqa: BLE001 - a conexão já pode ter caído no 20047
+            pass
     _camadas(db, ex, conector, sistema)

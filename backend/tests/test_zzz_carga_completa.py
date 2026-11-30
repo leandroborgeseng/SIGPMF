@@ -102,9 +102,10 @@ class Origem(SqlServerConnector):
         chave = ccomp.ordem(self.sistema, tabela)
         return sorted(rows, key=lambda r: _k(tuple(r.get(c) for c in chave)))
 
-    def ler_pagina(self, conn, tabela, politica, ordem, ultima, limite, desde=None, alinhada=False):
+    def ler_pagina(self, conn, tabela, politica, ordem, ultima, limite, desde=None, alinhada=False, ate=None):
         self.ultima = ultima  # a origem sintética aplica o mesmo keyset que o SQL montado pelo conector
-        return super().ler_pagina(conn, tabela, politica, ordem, ultima, limite, desde=desde, alinhada=alinhada)
+        return super().ler_pagina(conn, tabela, politica, ordem, ultima, limite, desde=desde, alinhada=alinhada,
+                                  ate=ate)
 
     def _conectar(self):
         return Conn(self)
