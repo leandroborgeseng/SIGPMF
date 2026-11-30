@@ -19,9 +19,9 @@ from app.core.permissoes import PERMISSAO_VISUALIZAR_COMO, tem_permissao
 from app.core.security import usuario_atual
 from app.identity.cpf import mascara
 from app.models.camadas import Cidadao, DadoGold, Identificador, Imovel, ImovelPossuidor, Lancamento
-from app.silver.faixa_lancamento import filtro_publico
 from app.models.controle import Usuario
 from app.portal_cidadao import ficha as ficha_portal
+from app.silver.faixa_lancamento import filtro_publico
 
 HEADER_VIS = "X-SIGPMF-Visualizar-Como"
 HEADER_MOTIVO = "X-SIGPMF-Motivo"
