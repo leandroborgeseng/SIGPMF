@@ -40,6 +40,22 @@ def _restaura(db, estado):
     db.commit()
 
 
+def _solta(db):
+    """A suíte deixa cargas em andamento. Esta prova precisa das três origens livres."""
+    ids = list(db.scalars(select(Execucao.id).where(
+        Execucao.status == "em_andamento", Execucao.sistema.in_(["DIVIDA", "FINANCEIRO", "SIL"]))))
+    if ids:
+        db.execute(update(Execucao).where(Execucao.id.in_(ids)).values(status="interrompida"))
+        db.commit()
+    return ids
+
+
+def _religa(db, ids):
+    if ids:
+        db.execute(update(Execucao).where(Execucao.id.in_(ids)).values(status="em_andamento"))
+        db.commit()
+
+
 def _liga(db):
     db.execute(update(Agendamento).values(ativo=False, forcar=False, ultima_data=None, tentativas=0,
                                           proxima_tentativa_em=None, ultimo_status=None, ultima_execucao_id=None))
@@ -62,17 +78,22 @@ def test_divida_demorada_nao_segura_financeiro_nem_sil(db, janela, monkeypatch):
         return "sucesso"
 
     monkeypatch.setattr(agenda, "executar", fake)
+    ocupadas = _solta(db)
     try:
         _liga(db)
         feitos = agenda.ciclo(db, AGORA)
         assert [c for c, _s in feitos] == ["divida", "financeiro", "sil"]
         assert chamadas == ["divida", "financeiro", "sil"]
     finally:
+        db.execute(update(Execucao).where(Execucao.usuario == "zzteste-agenda",
+                                           Execucao.status == "em_andamento").values(status="interrompida"))
+        _religa(db, ocupadas)
         _restaura(db, estado)
 
 
 def test_duas_cargas_da_mesma_origem_nao_rodam_juntas(db, janela, monkeypatch):
     estado = _estado(db)
+    ocupadas = _solta(db)
     db.add(Execucao(tipo="carga_completa_conector", sistema="DIVIDA", status="em_andamento", usuario="zzteste-agenda"))
     db.commit()
     chamadas = []
@@ -91,4 +112,7 @@ def test_duas_cargas_da_mesma_origem_nao_rodam_juntas(db, janela, monkeypatch):
         assert agenda.chave_origem("financeiro") == "banco:financeiro"
         assert agenda.chave_origem("sil") == "api:sil"
     finally:
+        db.execute(update(Execucao).where(Execucao.usuario == "zzteste-agenda",
+                                           Execucao.status == "em_andamento").values(status="interrompida"))
+        _religa(db, ocupadas)
         _restaura(db, estado)

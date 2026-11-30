@@ -95,8 +95,10 @@ def chave_origem(conector: str) -> str:
 
 
 def origens_ocupadas(db: Session) -> set[str]:
+    """Cargas de conector ainda vivas. Amostra e enriquecimento não ocupam: a agenda da noite
+    começa depois da amostra da tela, que grava bronze numa execução que pode seguir em andamento."""
     sistemas = db.scalars(select(Execucao.sistema).where(
-        Execucao.status == "em_andamento", Execucao.sistema.is_not(None))).all()
+        Execucao.status == "em_andamento", Execucao.tipo == ccomp.TIPO, Execucao.sistema.is_not(None))).all()
     por_sistema = {par[0]: nome for nome, par in cc.CONECTORES.items()}
     out: set[str] = set()
     for sis in sistemas:

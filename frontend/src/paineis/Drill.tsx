@@ -193,7 +193,7 @@ export function DrillCubo({ cubo, fixos = {}, caminho, medidas, mesAte, ocultar,
                     </th>
                   ))}
                   {total != null && <th scope="col" className="num">% do total</th>}
-                  {compararAno && <th scope="col" className="num">Sobre {Number(filtros[anoComparado]) - 1}</th>}
+                  {compararAno && anoComparado && <th scope="col" className="num">Sobre {Number(filtros[anoComparado]) - 1}</th>}
                 </tr>
               </thead>
               <tbody>
