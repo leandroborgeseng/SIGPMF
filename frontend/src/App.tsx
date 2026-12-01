@@ -12,6 +12,7 @@ import ExplorarDados from './pages/ExplorarDados'
 import Login from './pages/Login'
 import PlanoGoverno from './pages/PlanoGoverno'
 import PortalCidadao from './pages/PortalCidadao'
+import VisualizarComo from './pages/VisualizarComo'
 import Simulador from './pages/Simulador'
 import Politicas from './pages/Politicas'
 import Vinculos from './pages/Vinculos'
@@ -34,6 +35,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/cidadao" element={<PortalCidadao />} />
+      <Route path="/cidadao/visualizar/:cid" element={<Protegido><VisualizarComo /></Protegido>} />
       <Route path="/login" element={<Login />} />
       <Route element={<Protegido><Layout /></Protegido>}>
         <Route path="/dashboard" element={<Dashboard />} />
