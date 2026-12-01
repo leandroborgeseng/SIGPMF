@@ -148,7 +148,8 @@ def ctx(db, monkeypatch):
 
     def ligar(fake: Origem) -> None:
         def sincrono(ex_id, conector, trava, somente_camadas=False, parcial=False):
-            ccomp.rodar(ex_id, conector, trava, leitor=fake, somente_camadas=somente_camadas, parcial=parcial)
+            ccomp.rodar(ex_id, conector, trava, leitor=fake, somente_camadas=somente_camadas, parcial=parcial,
+                        agora=AGORA)
         monkeypatch.setattr(ccomp, "disparar", sincrono)
 
     box.ligar = ligar
@@ -463,7 +464,7 @@ def test_historica_cede_a_vez_no_lote_seguinte(ctx, db, monkeypatch):
     def no_meio(ex_id, conector, trava, somente_camadas=False, parcial=False):
         threading.Thread(
             target=ccomp.rodar, args=(ex_id, conector, trava),
-            kwargs={"leitor": fake, "somente_camadas": somente_camadas, "parcial": parcial},
+            kwargs={"leitor": fake, "somente_camadas": somente_camadas, "parcial": parcial, "agora": AGORA},
             daemon=True, name="zzjan-historica").start()
 
     monkeypatch.setattr(ccomp, "disparar", no_meio)
