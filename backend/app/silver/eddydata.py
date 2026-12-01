@@ -17,11 +17,14 @@ from app.models.eddydata import (
     EddyFicha,
     EddyLiquidacao,
     EddyPagamento,
+    EddyReserva,
+    EddyReservaEstorno,
+    EddyReservaItem,
     EddyUnidade,
 )
 
-_DATAS = {"data", "vigencia_inicio", "vigencia_fim"}
-_NUMS = {"valor"}
+_DATAS = {"data", "vigencia_inicio", "vigencia_fim", "data_reserva", "data_estorno"}
+_NUMS = {"valor", "valor_reservado", "valor_estorno"}
 _INTS = {"ano", "aditivos"}
 
 
@@ -87,19 +90,26 @@ def _upsert(db: Session, modelo, valores: dict, constraint: str) -> None:
 _MAPA = (
     ("unidades", EddyUnidade, ("codigo", "nome", "tipo", "ativo"), "uq_eddy_unidade"),
     ("empenhos", EddyEmpenho, ("numero", "valor", "data", "ano", "ficha_id", "unidade_id", "favorecido_id",
-                               "orgao_id", "exercicio_id"), "uq_eddy_empenho"),
+                               "orgao_id", "exercicio_id", "processo", "contrato_id", "historico", "tipo_empenho"),
+     "uq_eddy_empenho"),
     ("liquidacoes", EddyLiquidacao, ("numero", "valor", "data", "ano", "empenho_id", "unidade_id", "favorecido_id",
                                      "orgao_id", "exercicio_id"), "uq_eddy_liquidacao"),
     ("pagamentos", EddyPagamento, ("numero", "valor", "data", "ano", "liquidacao_id", "unidade_id", "favorecido_id",
                                    "orgao_id", "exercicio_id"), "uq_eddy_pagamento"),
     ("contratos", EddyContrato, ("numero", "objeto", "valor", "vigencia_inicio", "vigencia_fim", "favorecido_id",
-                                 "aditivos", "fiscal"), "uq_eddy_contrato"),
+                                 "fornecedor_id", "processo", "licitacao_id", "aditivos", "fiscal"), "uq_eddy_contrato"),
     ("convenios", EddyConvenio, ("numero", "objeto", "valor", "vigencia_inicio", "vigencia_fim", "favorecido_id"),
      "uq_eddy_convenio"),
     ("emenda-parlamentars", EddyEmenda, ("numero", "autor", "objeto", "valor", "ano"), "uq_eddy_emenda"),
     ("favorecidos", EddyFavorecido, ("nome", "documento", "tipo"), "uq_eddy_favorecido"),
     ("fichas-despesa", EddyFicha, ("codigo", "descricao", "valor", "unidade_id", "orgao_id", "exercicio_id", "ano"),
      "uq_eddy_ficha"),
+    ("reservas-dotacao", EddyReserva, ("processo", "licitacao_id", "orgao_id", "exercicio_id", "tipo_reserva",
+                                       "ativo", "data", "ano"), "uq_eddy_reserva"),
+    ("reserva-dotacao-itens", EddyReservaItem, ("reserva_id", "ficha_id", "valor_reservado", "data_reserva", "ano"),
+     "uq_eddy_reserva_item"),
+    ("reserva-dotacao-estornos", EddyReservaEstorno, ("reserva_item_id", "valor_estorno", "data_estorno"),
+     "uq_eddy_reserva_estorno"),
 )
 
 

@@ -141,7 +141,7 @@ def painel(db: Session, hoje: date | None = None, ambiente: str | None = None) -
         contratos.append({
             "numero": c.numero, "objeto": c.objeto, "vigencia_fim": c.vigencia_fim.isoformat(),
             "dias": dias, "faixa": faixa, "valor": _din(c.valor),
-            "favorecido": _rotulo_favorecido(favs.get((c.favorecido_id, c.ambiente))),
+            "favorecido": _rotulo_favorecido(favs.get((c.fornecedor_id or c.favorecido_id, c.ambiente))),
         })
     contratos.sort(key=lambda x: x["vigencia_fim"])
 

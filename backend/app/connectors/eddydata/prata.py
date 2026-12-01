@@ -2,9 +2,13 @@
 
 Unidade fica só com id, código, nome, tipo e ativo. Favorecido pessoa física
 guarda o CPF mascarado. Nenhum campo de saúde ou folha é copiado.
+
+Os nomes de campo são os da estrutura-entidade de produção: valor_empenho,
+data_empenho, valor_contrato, data_inicio, data_termino, fornecedor_id.
 """
 import re
 from datetime import date
+from decimal import Decimal
 
 from app.connectors.eddydata.recursos import COLUNAS_ESPERADAS
 
@@ -113,8 +117,17 @@ def _ano_item(item: dict, data: str | None) -> int | None:
     return int(data[:4]) if data else None
 
 
+def _id_plano(item: dict, chave: str) -> str | None:
+    """Id de campo plano. Relação aninhada não conta: contrato não tem fornecedor."""
+    v = item.get(chave)
+    if isinstance(v, (dict, list, bool)) or v is None:
+        return None
+    i = _inteiro(v)
+    return str(i) if i is not None else None
+
+
 def _favorecido(item: dict) -> dict:
-    doc = _digitos(_primeiro(item, "documento", "cpfCnpj", "cnpjCpf", "cnpj", "cpf"))
+    doc = _digitos(_primeiro(item, "cpf_cnpj", "documento", "cpfCnpj", "cnpjCpf", "cnpj", "cpf"))
     if len(doc) == 11:
         tipo, documento = "PF", mascara_cpf(doc)
     elif len(doc) == 14:
@@ -144,11 +157,19 @@ def projeta(recurso: str, item) -> dict | None:
         linha = _favorecido(item)
         linha["id"] = ident
         return linha
-    data = _data(_primeiro(item, "data", "dataEmpenho", "dataLiquidacao", "dataPagamento", "dataInicio", "dataEmissao"))
-    inicio = _data(_primeiro(item, "vigenciaInicio", "dataInicio", "inicio"))
-    fim = _data(_primeiro(item, "vigenciaFim", "dataFim", "fim"))
-    valor = _numero(_primeiro(item, "valor", "valorEmpenho", "valorLiquidado", "valorPago", "dotacao", "valorOrcado"))
+    data = _data(_primeiro(
+        item, "data_empenho", "data_reserva", "data_estorno", "data_cadastro", "data",
+        "dataEmpenho", "dataLiquidacao", "dataPagamento", "dataInicio", "dataEmissao",
+    ))
+    inicio = _data(_primeiro(item, "data_inicio", "vigenciaInicio", "dataInicio", "inicio"))
+    fim = _data(_primeiro(item, "data_termino", "data_fim", "vigenciaFim", "dataFim", "fim"))
+    valor = _numero(_primeiro(
+        item, "valor_empenho", "valor_contrato", "valor_orcado", "valor",
+        "valorEmpenho", "valorLiquidado", "valorPago", "dotacao", "valorOrcado",
+    ))
     ano = _ano_item(item, data or inicio)
+    fornecedor = _id_plano(item, "fornecedor_id")
+    favorecido = _id_aninhado(item, "favorecido", "favorecido_id", "favorecidoId")
     base = {
         "id": ident,
         "codigo": _texto(_primeiro(item, "codigo", "codigoUnidade"), 80),
@@ -170,14 +191,26 @@ def projeta(recurso: str, item) -> dict | None:
         "unidade_id": _id_aninhado(item, "unidade", "unidadeId"),
         "departamento_id": _id_aninhado(item, "departamento", "departamentoId"),
         "programa_id": _id_aninhado(item, "programa", "programaId"),
-        "ficha_id": _id_aninhado(item, "ficha", "fichaDespesa", "fichaId"),
-        "favorecido_id": _id_aninhado(item, "favorecido", "favorecidoId"),
-        "orgao_id": _id_aninhado(item, "orgao", "orgaoId"),
-        "exercicio_id": _id_aninhado(item, "exercicio", "exercicioId"),
+        "processo": _texto(item.get("processo"), 80),
+        "historico": _texto(item.get("historico"), 500),
+        "tipo_empenho": _texto(item.get("tipo_empenho"), 20),
+        "tipo_reserva": _texto(item.get("tipo_reserva"), 20),
+        "ficha_id": _id_aninhado(item, "ficha", "ficha_id", "fichaDespesa", "fichaId"),
+        "favorecido_id": fornecedor if recurso == "contratos" else (favorecido or fornecedor),
+        "fornecedor_id": fornecedor,
+        "orgao_id": _id_aninhado(item, "orgao", "orgao_id", "orgaoId"),
+        "exercicio_id": _id_aninhado(item, "exercicio", "exercicio_id", "exercicioId"),
         "empenho_id": _id_aninhado(item, "empenho", "empenhoId"),
         "liquidacao_id": _id_aninhado(item, "liquidacao", "liquidacaoId"),
-        "contrato_id": _id_aninhado(item, "contrato", "contratoId"),
+        "contrato_id": _id_aninhado(item, "contrato", "contrato_id", "contratoId"),
+        "licitacao_id": _id_aninhado(item, "licitacao", "licitacao_id"),
+        "reserva_id": _id_aninhado(item, "reserva", "reserva_id"),
+        "reserva_item_id": _id_aninhado(item, "reserva_item", "reserva_item_id"),
         "posicao_id": _id_aninhado(item, "posicao", "posicaoEstoque", "posicaoId"),
+        "valor_reservado": _numero(item.get("valor_reservado")),
+        "valor_estorno": _numero(item.get("valor_estorno")),
+        "data_reserva": _data(item.get("data_reserva") if isinstance(item.get("data_reserva"), str) else None),
+        "data_estorno": _data(item.get("data_estorno") if isinstance(item.get("data_estorno"), str) else None),
     }
     from app.connectors.eddydata.recursos import COLUNAS_BRONZE
     cols = COLUNAS_BRONZE.get(recurso)
@@ -234,8 +267,18 @@ def _anda(achados: Achados, no, pai: str) -> None:
         _anda(achados, v, str(k))
 
 
+def id_do_ano(mapa: dict[int, int | None], ano: int) -> int | None:
+    """Id que a API anunciou para o ano. Não devolve o ano, ano % 100 nem ano - 2000."""
+    achados = sorted(i for i, rotulo in mapa.items() if rotulo == ano)
+    return achados[0] if achados else None
+
+
 def exercicios_no_intervalo(mapa: dict[int, int | None], hoje: date, atras: int) -> list[int]:
-    """Ano corrente e os anteriores pedidos. Sem ano conhecido, devolve os ids como vieram."""
+    """Ids cujo ano cai no intervalo. O id não é calculado a partir do ano.
+
+    Depois de 2023 o id deixa de acompanhar o ano (2026=97, 2027=102). Sem ano
+    conhecido, devolve os ids como a API mandou, sem inventar.
+    """
     lo, hi = hoje.year - max(0, atras), hoje.year
     com_ano = [(i, a) for i, a in mapa.items() if a is not None]
     if com_ano:
@@ -262,13 +305,67 @@ def avisos_esquema(recurso: str, estrutura) -> list[str]:
     return [c for c in COLUNAS_ESPERADAS.get(recurso, ()) if c not in nomes]
 
 
-def interpreta_pagina(corpo, limite: int) -> tuple[list, bool, bool | None]:
-    """(itens, acabou, first). Lista pura acaba vazia ou curta. Envelope acaba em last ou content vazio."""
+def estado_pagina(corpo, pagina: int, limite: int) -> tuple[list, bool]:
+    """(itens, acabou). `numberOfElements` é o total geral e não decide a parada.
+
+    Envelope: acaba com content vazio, `last` true, ou quando `pagina >= totalPages`.
+    Página mais curta que o limite, no meio, não acaba. Lista pura acaba vazia ou curta.
+    """
     if isinstance(corpo, list):
-        return corpo, (len(corpo) == 0 or len(corpo) < limite), None
+        return list(corpo), (len(corpo) == 0 or len(corpo) < limite)
     if isinstance(corpo, dict) and isinstance(corpo.get("content"), list):
         content = corpo["content"]
-        first = corpo.get("first") if isinstance(corpo.get("first"), bool) else None
-        acabou = corpo.get("last") is True or len(content) == 0
-        return content, acabou, first
+        if len(content) == 0:
+            return content, True
+        total = corpo.get("totalPages")
+        no_fim = isinstance(total, int) and not isinstance(total, bool) and pagina >= total
+        return content, corpo.get("last") is True or no_fim
     raise ValueError("pagina")
+
+
+def _quantia(valor) -> Decimal:
+    if isinstance(valor, Decimal):
+        return valor
+    if valor is None or valor == "":
+        return Decimal(0)
+    return Decimal(str(valor))
+
+
+def empenho_liquido(linhas) -> str:
+    """Anulação chega como empenho negativo, no mesmo número. O líquido é a soma."""
+    def valor(linha):
+        if isinstance(linha, dict):
+            return linha.get("valor")
+        return getattr(linha, "valor", None)
+
+    total = sum((_quantia(valor(linha)) for linha in linhas), Decimal(0))
+    return format(total.quantize(Decimal("0.01")), "f")
+
+
+def reserva_liquida(itens, estornos) -> str:
+    """Reserva líquida = soma dos itens − soma dos estornos."""
+    def pega(row, chave):
+        if isinstance(row, dict):
+            return row.get(chave)
+        return getattr(row, chave, None)
+    reservado = sum((_quantia(pega(i, "valor_reservado")) for i in itens), Decimal(0))
+    estornado = sum((_quantia(pega(e, "valor_estorno")) for e in estornos), Decimal(0))
+    return format((reservado - estornado).quantize(Decimal("0.01")), "f")
+
+
+def vincula_reserva(reserva: dict, contratos: list[dict]) -> list[dict]:
+    """A reserva não tem contrato_id nem favorecido. Liga por licitação ou pelo processo.
+
+    O processo do contrato vem com barra (`99001/2026`) e o da reserva sem (`990012026`).
+    A comparação usa só os dígitos. Fornecedor igual não liga.
+    """
+    lic = "" if reserva.get("licitacao_id") in (None, "") else str(reserva.get("licitacao_id"))
+    proc = _digitos(reserva.get("processo"))
+    saida = []
+    for contrato in contratos:
+        mesmo_lic = bool(lic) and str(contrato.get("licitacao_id") or "") == lic
+        outro = _digitos(contrato.get("processo"))
+        mesmo_proc = bool(proc) and proc == outro
+        if mesmo_lic or mesmo_proc:
+            saida.append(contrato)
+    return saida

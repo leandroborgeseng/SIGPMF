@@ -28,9 +28,17 @@ log = logging.getLogger("sigpmf.conector.eddydata")
 _LISTA = re.compile(r"^/api/v1/([^/]+)/([^/]+)/([^/]+)/(\d+)/(\d+)$")
 _ESTR = re.compile(r"^/api/v1/([^/]+)/([^/]+)/([^/]+)/estrutura-entidade$")
 _UM = re.compile(r"^/api/v1/([^/]+)/([^/]+)/([^/]+)/(\d+)$")
-_OP = re.compile(r"^[A-Za-z][A-Za-z0-9_.]*\$(?:lt|le|gt|ge|ne|in|notIn|bt|like|ilike|null|notNull)$")
+# like e ilike devolvem sempre zero na produção. Ficam de fora.
+_OP = re.compile(r"^[A-Za-z][A-Za-z0-9_.]*\$(?:lt|le|gt|ge|ne|in|notIn|bt|null|notNull)$")
+_LIKE = re.compile(r"\$(?:like|ilike)$", re.IGNORECASE)
 _IDQ = re.compile(r"^[A-Za-z][A-Za-z0-9_.]*\.id$")
 _REL = re.compile(r"[A-Za-z0-9_,]{1,200}")
+# Igualdade plana. fornecedor_id (não fornecedor.id) e orgao_id/exercicio_id das fichas.
+CAMPOS_IGUALDADE = frozenset({
+    "id", "ano", "numero", "processo", "cpf_cnpj", "fornecedor_id", "favorecido_id",
+    "orgao_id", "exercicio_id", "licitacao_id", "reserva_id", "reserva_item_id",
+    "ficha_id", "contrato_id",
+})
 
 
 class ErroEddydata(RuntimeError):
@@ -99,18 +107,36 @@ def checa_operacao(metodo: str, caminho: str, *, subdominio: str, cidade: str) -
     return bruto
 
 
+def _cnpj_digitos(valor) -> str:
+    """CNPJ só entra por igualdade, e só com 14 dígitos. Máscara vira dígito; CPF não entra."""
+    if valor is None or isinstance(valor, (dict, list, bool)):
+        raise OperacaoProibida("consulta fora da allowlist")
+    digitos = re.sub(r"\D", "", str(valor))
+    if len(digitos) != 14:
+        raise OperacaoProibida("consulta fora da allowlist")
+    return digitos
+
+
 def checa_query(params: dict | None) -> dict:
-    """Só campo.id, campo$op, relations e o filtro de data incremental. Nunca CPF."""
+    """Igualdade, campo.id, $in e os outros $op menos like/ilike. Nunca CPF.
+
+    cpf_cnpj só passa com 14 dígitos. Com máscara a API devolve zero, então a
+    máscara é tirada antes da rede.
+    """
     if not params:
         return {}
     limpo = {}
     for k, v in params.items():
-        if not isinstance(k, str) or chave_pii(k) or _onze_digitos(v):
+        if not isinstance(k, str) or _LIKE.search(k):
+            raise OperacaoProibida("consulta fora da allowlist")
+        if k == "cpf_cnpj":
+            v = _cnpj_digitos(v)
+        elif chave_pii(k) or _onze_digitos(v):
             raise OperacaoProibida("consulta fora da allowlist")
         if k == "relations":
             if not isinstance(v, str) or not _REL.fullmatch(v):
                 raise OperacaoProibida("consulta fora da allowlist")
-        elif _IDQ.match(k) or _OP.match(k):
+        elif _IDQ.match(k) or _OP.match(k) or k in CAMPOS_IGUALDADE:
             if v is None or isinstance(v, (dict, list)) or isinstance(v, bool):
                 raise OperacaoProibida("consulta fora da allowlist")
         else:
@@ -163,7 +189,8 @@ def _filtros_config(resposta: httpx.Response) -> str | None:
     vistos: list[str] = []
     for trecho in re.findall(r"\(([^)]*)\)", cru):
         for c in re.findall(r"[A-Za-z_][A-Za-z0-9_.]*", trecho):
-            if "." in c and c not in vistos:
+            # O 500 das fichas cita orgao_id,exercicio_id — sem ponto.
+            if c not in vistos:
                 vistos.append(c)
     return ", ".join(vistos) if vistos else "filtro obrigatório"
 

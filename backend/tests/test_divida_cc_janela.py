@@ -120,6 +120,16 @@ def ctx(db, monkeypatch):
     monkeypatch.setattr(recursos, "disco", lambda: recursos.Uso(total=100, livre=50))
     real_inicio = dcc.inicio_janela
     monkeypatch.setattr(dcc, "inicio_janela", lambda agora=None: real_inicio(agora or AGORA))
+
+    class _Relogio(datetime):
+        """O ponto de partida da histórica chama datetime.now. Sem este relógio, um dia depois de AGORA
+        trata o cursor da incremental (dentro da janela congelada) como anterior à janela real."""
+
+        @classmethod
+        def now(cls, tz=None):
+            return AGORA if tz is None else AGORA.astimezone(tz)
+
+    monkeypatch.setattr(dcc, "datetime", _Relogio)
     get_settings.cache_clear()
     real = ccomp.motivo_bloqueio
     monkeypatch.setattr(ccomp, "motivo_bloqueio", lambda banco, conector: None if conector == "divida" else real(banco, conector))

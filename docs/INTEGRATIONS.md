@@ -25,7 +25,8 @@ Próximos: Saúde (critérios S1–S8) e Cemitério (CM1–CM11).
 e TLS com o intermediário Certum compartilhado em `app/connectors/_certs/`. Sem
 `EDDYDATA_BASE_URL` ou `EDDYDATA_SUBDOMINIO` o conector fica desligado. Nenhum host é
 padrão no código e esta entrega não grava variável de ambiente. Detalhe, agenda 06:10
-desligada e a revisão `0055`: `docs/eddydata.md`.
+desligada. A prata começa em `0055` e o ajuste de campos e reserva entra em `0056`:
+`docs/eddydata.md`.
 
 ## SEI: valores oficiais (não secretos)
 

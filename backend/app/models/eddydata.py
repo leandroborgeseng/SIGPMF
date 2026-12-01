@@ -54,6 +54,10 @@ class EddyEmpenho(Base):
     favorecido_id: Mapped[str | None] = mapped_column(String(40))
     orgao_id: Mapped[str | None] = mapped_column(String(40))
     exercicio_id: Mapped[str | None] = mapped_column(String(40))
+    processo: Mapped[str | None] = mapped_column(String(80))
+    contrato_id: Mapped[str | None] = mapped_column(String(40))
+    historico: Mapped[str | None] = mapped_column(String(500))
+    tipo_empenho: Mapped[str | None] = mapped_column(String(20))
     atualizado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -117,6 +121,9 @@ class EddyContrato(Base):
     vigencia_inicio: Mapped[date | None] = mapped_column(Date)
     vigencia_fim: Mapped[date | None] = mapped_column(Date)
     favorecido_id: Mapped[str | None] = mapped_column(String(40))
+    fornecedor_id: Mapped[str | None] = mapped_column(String(40))
+    processo: Mapped[str | None] = mapped_column(String(80))
+    licitacao_id: Mapped[str | None] = mapped_column(String(40))
     aditivos: Mapped[int | None] = mapped_column(Integer)
     fiscal: Mapped[str | None] = mapped_column(String(200))
     atualizado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -180,4 +187,49 @@ class EddyFicha(Base):
     orgao_id: Mapped[str | None] = mapped_column(String(40))
     exercicio_id: Mapped[str | None] = mapped_column(String(40))
     ano: Mapped[int | None] = mapped_column(Integer)
+    atualizado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EddyReserva(Base):
+    """Reserva de dotação. Não tem contrato_id nem favorecido: o vínculo é processo/licitação."""
+
+    __tablename__ = "eddy_reserva"
+    __table_args__ = (UniqueConstraint("id_origem", "ambiente", name="uq_eddy_reserva"), {"schema": "silver"})
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    id_origem: Mapped[str] = mapped_column(String(40))
+    ambiente: Mapped[str] = mapped_column(String(20))
+    processo: Mapped[str | None] = mapped_column(String(80))
+    licitacao_id: Mapped[str | None] = mapped_column(String(40))
+    orgao_id: Mapped[str | None] = mapped_column(String(40))
+    exercicio_id: Mapped[str | None] = mapped_column(String(40))
+    tipo_reserva: Mapped[str | None] = mapped_column(String(20))
+    ativo: Mapped[bool | None] = mapped_column(Boolean)
+    data: Mapped[date | None] = mapped_column(Date)
+    ano: Mapped[int | None] = mapped_column(Integer)
+    atualizado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EddyReservaItem(Base):
+    __tablename__ = "eddy_reserva_item"
+    __table_args__ = (UniqueConstraint("id_origem", "ambiente", name="uq_eddy_reserva_item"), {"schema": "silver"})
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    id_origem: Mapped[str] = mapped_column(String(40))
+    ambiente: Mapped[str] = mapped_column(String(20))
+    reserva_id: Mapped[str | None] = mapped_column(String(40))
+    ficha_id: Mapped[str | None] = mapped_column(String(40))
+    valor_reservado: Mapped[Decimal | None] = mapped_column(V)
+    data_reserva: Mapped[date | None] = mapped_column(Date)
+    ano: Mapped[int | None] = mapped_column(Integer)
+    atualizado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EddyReservaEstorno(Base):
+    __tablename__ = "eddy_reserva_estorno"
+    __table_args__ = (UniqueConstraint("id_origem", "ambiente", name="uq_eddy_reserva_estorno"), {"schema": "silver"})
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    id_origem: Mapped[str] = mapped_column(String(40))
+    ambiente: Mapped[str] = mapped_column(String(20))
+    reserva_item_id: Mapped[str | None] = mapped_column(String(40))
+    valor_estorno: Mapped[Decimal | None] = mapped_column(V)
+    data_estorno: Mapped[date | None] = mapped_column(Date)
     atualizado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), server_default=func.now())

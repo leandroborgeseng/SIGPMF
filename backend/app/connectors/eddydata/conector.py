@@ -1,7 +1,9 @@
 """Leitor Eddydata para a carga genérica. Só GET, pela allowlist do cliente.
 
-A carga pede uma página por vez. O recorte de órgão, exercício e PPA é descoberto
-nas rotas de apoio; id 1 não é chute. Unidade e favorecido já saem sem PII.
+A carga pede uma página por vez, a partir da página 1: 0 e 1 devolvem os mesmos
+itens. A parada usa totalPages, last e o tamanho real de content.
+numberOfElements é o total geral. O id do exercício sai do mapa anunciado pela
+API (relations=exercicio); não é o ano. Unidade e favorecido já saem sem PII.
 """
 import logging
 import re
@@ -24,8 +26,8 @@ from app.connectors.eddydata.prata import (
     Achados,
     absorve,
     avisos_esquema,
+    estado_pagina,
     exercicios_no_intervalo,
-    interpreta_pagina,
     projeta,
 )
 from app.connectors.eddydata.recursos import (
@@ -38,6 +40,12 @@ from app.connectors.eddydata.recursos import (
 )
 
 log = logging.getLogger("sigpmf.conector.eddydata")
+
+# Itens e estornos não trazem órgão. O filtro que funcionou é o id do pai.
+_FILHOS = {
+    "reserva-dotacao-itens": ("reservas-dotacao", "reserva.id"),
+    "reserva-dotacao-estornos": ("reserva-dotacao-itens", "reserva_item.id"),
+}
 
 __all__ = [
     "ConfigEddydata", "EddydataConnector", "EddydataDesabilitado", "ErroConfiguracao", "ErroEddydata",
@@ -62,9 +70,23 @@ class _Sessao:
         self.inicio: int | None = None
         self.pronto = False
         self.cursores: dict[str, _Cursor] = {}
+        self.ids: dict[str, list[str]] = {}
 
     def close(self) -> None:
         self.cliente.fechar()
+
+
+def _id_item(item) -> str | None:
+    if not isinstance(item, dict):
+        return None
+    ident = item.get("id")
+    if isinstance(ident, bool) or ident is None:
+        return None
+    if isinstance(ident, int):
+        return str(ident)
+    if isinstance(ident, str) and ident.strip().isdigit():
+        return str(int(ident.strip()))
+    return None
 
 
 def _sem_pii(no: Any) -> Any:
@@ -112,17 +134,56 @@ class EddydataConnector:
         return nome
 
     def _escopos(self, conn: _Sessao, recurso: str) -> list[dict]:
+        if recurso in _FILHOS:
+            pai, chave = _FILHOS[recurso]
+            return [{chave: i} for i in self._coletar_ids(conn, pai)]
         obr = ESCOPO_OBRIGATORIO.get(recurso)
         if not obr:
             return [{}]
-        if recurso == "unidades":
+        if obr == ("ppa.id",):
             pares = [{"ppa.id": str(i)} for i in conn.ppas]
+        elif obr == ("orgao.id",):
+            pares = [{"orgao.id": str(o)} for o in conn.orgaos]
+        elif "orgao_id" in obr:
+            pares = [{"orgao_id": str(o), "exercicio_id": str(e)}
+                     for o in conn.orgaos for e in conn.exercicios]
         else:
             pares = [{"orgao.id": str(o), "exercicio.id": str(e)}
                      for o in conn.orgaos for e in conn.exercicios]
         if not pares:
             raise ErroConfiguracao(", ".join(obr))
         return pares
+
+    def _coletar_ids(self, conn: _Sessao, recurso: str) -> list[str]:
+        if recurso in conn.ids:
+            return conn.ids[recurso]
+        rel = RELATIONS.get(recurso)
+        vistos: list[str] = []
+        ja: set[str] = set()
+        for params in self._escopos(conn, recurso):
+            if rel:
+                params = {**params, "relations": rel}
+            for ident in self._varrer_ids(conn, recurso, params):
+                if ident not in ja:
+                    ja.add(ident)
+                    vistos.append(ident)
+        conn.ids[recurso] = vistos
+        return vistos
+
+    def _varrer_ids(self, conn: _Sessao, recurso: str, params: dict) -> list[str]:
+        limite = self.config.limite_pagina
+        pagina = 1
+        saida: list[str] = []
+        for _ in range(500):
+            pagina, itens, acabou = self._pagina_api(conn, recurso, params, pagina, limite)
+            for item in itens:
+                ident = _id_item(item)
+                if ident is not None:
+                    saida.append(ident)
+            if acabou:
+                return saida
+            pagina += 1
+        raise ErroEddydata("Eddydata não encerrou a paginação")
 
     def _incremental(self, recurso: str, desde) -> dict:
         campo = CAMPO_INCREMENTAL.get(recurso)
@@ -133,41 +194,22 @@ class EddydataConnector:
             return {}
         return {f"{campo}$ge": valor}
 
-    def _interp(self, corpo, limite: int) -> tuple[list, bool, bool | None]:
-        try:
-            return interpreta_pagina(corpo, limite)
-        except ValueError:
-            raise ErroEddydata("Eddydata respondeu fora do formato de página") from None
-
-    def _detectar(self, conn: _Sessao, recurso: str, params: dict, limite: int):
-        cli = conn.cliente
-        corpo = cli.get(cli.caminho_lista(recurso, 0, limite), params)
-        itens, acabou, first = self._interp(corpo, limite)
-        if first is True or (first is None and itens):
-            conn.inicio = self._inicio = 0
-            return 0, itens, acabou
-        corpo = cli.get(cli.caminho_lista(recurso, 1, limite), params)
-        itens1, acabou1, first1 = self._interp(corpo, limite)
-        if first is False or first1 is True or itens1:
-            conn.inicio = self._inicio = 1
-            return 1, itens1, acabou1
-        return 0, [], True
-
-    def _pagina_api(self, conn: _Sessao, recurso: str, params: dict, pagina: int | None, limite: int,
-                    ajustar: bool = True):
-        if pagina is None:
-            return self._detectar(conn, recurso, params, limite)
+    def _pagina_api(self, conn: _Sessao, recurso: str, params: dict, pagina: int | None, limite: int):
+        """Página 1 em diante. 0 e 1 devolvem os mesmos itens, então 0 não é pedida."""
+        if pagina is None or pagina < 1:
+            pagina = 1
+        conn.inicio = self._inicio = 1
         cli = conn.cliente
         corpo = cli.get(cli.caminho_lista(recurso, pagina, limite), params)
-        itens, acabou, first = self._interp(corpo, limite)
-        if ajustar and first is False:
-            conn.inicio = self._inicio = pagina + 1
-            return self._pagina_api(conn, recurso, params, pagina + 1, limite, ajustar=False)
+        try:
+            itens, acabou = estado_pagina(corpo, pagina, limite)
+        except ValueError:
+            raise ErroEddydata("Eddydata respondeu fora do formato de página") from None
         return pagina, itens, acabou
 
     def _listar(self, conn: _Sessao, recurso: str, params: dict, achados: Achados) -> None:
         limite = self.config.limite_pagina
-        pagina: int | None = conn.inicio
+        pagina = 1
         for _ in range(500):
             pagina, itens, acabou = self._pagina_api(conn, recurso, params, pagina, limite)
             absorve(achados, recurso, [_sem_pii(x) for x in itens])
@@ -175,6 +217,21 @@ class EddydataConnector:
                 return
             pagina += 1
         raise ErroEddydata("Eddydata não encerrou a paginação")
+
+    def _amostra_exercicios(self, conn: _Sessao, achados: Achados) -> None:
+        """Mapa id→ano via relations=exercicio em reservas recentes. Não chuta o id."""
+        if not achados.orgaos:
+            return
+        limite = min(50, self.config.limite_pagina)
+        inicio = f"{conn.hoje.year - conn.atras:04d}-01-01"
+        for oid in sorted(achados.orgaos):
+            params = {"orgao.id": str(oid), "relations": "exercicio", "data_cadastro$ge": inicio}
+            corpo = conn.cliente.get(conn.cliente.caminho_lista("reservas-dotacao", 1, limite), params)
+            try:
+                itens, _acabou = estado_pagina(corpo, 1, limite)
+            except ValueError:
+                continue
+            absorve(achados, "reservas-dotacao", [_sem_pii(x) for x in itens])
 
     def _descobrir(self, conn: _Sessao) -> None:
         if conn.pronto:
@@ -189,6 +246,7 @@ class EddydataConnector:
                 if rel:
                     params["relations"] = rel
                 self._listar(conn, "unidades", params, achados)
+        self._amostra_exercicios(conn, achados)
         conn.ppas = sorted(achados.ppas)
         conn.orgaos = sorted(achados.orgaos)
         conn.exercicios = exercicios_no_intervalo(achados.exercicios, conn.hoje, conn.atras)
@@ -216,7 +274,7 @@ class EddydataConnector:
             params = {**escopos[cur.escopo_i], **extra}
             if rel:
                 params["relations"] = rel
-            pagina = cur.pagina if cur.pagina is not None else conn.inicio
+            pagina = cur.pagina if cur.pagina is not None else 1
             pagina, itens, acabou = self._pagina_api(conn, recurso, params, pagina, tamanho)
             cur.pagina = pagina
             for item in itens:

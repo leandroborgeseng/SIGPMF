@@ -6,7 +6,8 @@ confirmar. O contrato avisa quando uma coluna esperada some; não inventa valor.
 
 RECURSOS_V1 = (
     "unidades", "departamentos", "setores", "fichas-despesa", "programas", "acoes", "recursos",
-    "empenhos", "liquidacoes", "pagamentos", "fichas-receita", "receitas",
+    "empenhos", "reservas-dotacao", "reserva-dotacao-itens", "reserva-dotacao-estornos",
+    "liquidacoes", "pagamentos", "fichas-receita", "receitas",
     "contratos", "contrato-aditamentos", "contrato-fiscais", "favorecidos",
     "convenios", "emenda-parlamentars", "licitacoes", "rcms",
 )
@@ -20,40 +21,54 @@ SEGMENTOS_PROIBIDOS = (
     "remover", "storages", "download", "anexos", "usuario",
 )
 
+# Grafia conferida no 500 de produção (01/12): fichas pedem underscore;
+# empenho e contrato pedem ponto. Não inverter.
 ESCOPO_OBRIGATORIO = {
     "unidades": ("ppa.id",),
     "empenhos": ("orgao.id", "exercicio.id"),
     "liquidacoes": ("orgao.id", "exercicio.id"),
     "pagamentos": ("orgao.id", "exercicio.id"),
+    "contratos": ("orgao.id",),
+    "fichas-despesa": ("orgao_id", "exercicio_id"),
+    "reservas-dotacao": ("orgao.id", "exercicio.id"),
 }
 
-# Hipótese de campo de data. Sem campo, a carga do exercício configurado é cheia.
+# Campo de data real, quando a estrutura ou a consulta de 01/12 confirmou.
+# Sem campo, a carga do exercício configurado é cheia.
 CAMPO_INCREMENTAL = {
-    "empenhos": "dataEmpenho",
+    "empenhos": "data_empenho",
     "liquidacoes": "dataLiquidacao",
     "pagamentos": "dataPagamento",
-    "contratos": "dataInicio",
+    "contratos": "data_inicio",
     "convenios": "dataInicio",
     "licitacoes": "data",
     "rcms": "data",
-    "fichas-despesa": "data",
+    "fichas-despesa": "data_cadastro",
     "receitas": "data",
+    "reservas-dotacao": "data_cadastro",
+    "reserva-dotacao-itens": "data_reserva",
+    "reserva-dotacao-estornos": "data_estorno",
 }
 
+# Contrato não tem relação favorecido/fornecedor: o 500 cita
+# "Relation with property path fornecedor in entity was not found".
+# O id do fornecedor é o campo plano fornecedor_id.
 RELATIONS = {
     "unidades": "ppa,orgao",
     "departamentos": "unidade",
     "setores": "departamento",
-    "fichas-despesa": "orgao,exercicio,unidade",
-    "empenhos": "orgao,exercicio,favorecido,ficha,unidade",
+    "fichas-despesa": "exercicio",
+    "empenhos": "orgao,exercicio,favorecido,ficha,contrato",
     "liquidacoes": "orgao,exercicio,favorecido,empenho",
     "pagamentos": "orgao,exercicio,favorecido,liquidacao",
     "fichas-receita": "orgao,exercicio",
-    "contratos": "favorecido",
+    "contratos": "licitacao",
     "contrato-aditamentos": "contrato",
     "contrato-fiscais": "contrato",
     "convenios": "favorecido",
     "licitacoes": "orgao",
+    "reservas-dotacao": "exercicio,licitacao,orgao",
+    "reserva-dotacao-itens": "reserva,ficha",
     "posicoes-estoque": "unidade",
     "saldos-estoque": "posicao",
 }
@@ -61,14 +76,17 @@ RELATIONS = {
 # O que a estrutura-entidade deve continuar anunciando. Someu, o teste avisa.
 COLUNAS_ESPERADAS = {
     "unidades": ("id", "nome"),
-    "empenhos": ("id", "valor"),
+    "empenhos": ("id", "valor_empenho", "data_empenho", "processo", "contrato_id", "historico", "tipo_empenho"),
     "liquidacoes": ("id", "valor"),
     "pagamentos": ("id", "valor"),
-    "favorecidos": ("id", "nome"),
-    "contratos": ("id",),
+    "favorecidos": ("id", "nome", "cpf_cnpj"),
+    "contratos": ("id", "valor_contrato", "data_inicio", "data_termino", "fornecedor_id"),
     "convenios": ("id",),
     "emenda-parlamentars": ("id",),
-    "fichas-despesa": ("id",),
+    "fichas-despesa": ("id", "orgao_id", "exercicio_id"),
+    "reservas-dotacao": ("id", "processo", "licitacao_id"),
+    "reserva-dotacao-itens": ("id", "reserva_id", "valor_reservado"),
+    "reserva-dotacao-estornos": ("id", "reserva_item_id", "valor_estorno"),
 }
 
 COLUNAS_BRONZE = {
@@ -80,7 +98,7 @@ COLUNAS_BRONZE = {
     "acoes": ("id", "codigo", "nome", "programa_id", "ano"),
     "recursos": ("id", "codigo", "nome"),
     "empenhos": ("id", "numero", "valor", "data", "ano", "ficha_id", "unidade_id", "favorecido_id",
-                 "orgao_id", "exercicio_id"),
+                 "orgao_id", "exercicio_id", "processo", "contrato_id", "historico", "tipo_empenho"),
     "liquidacoes": ("id", "numero", "valor", "data", "ano", "empenho_id", "unidade_id", "favorecido_id",
                     "orgao_id", "exercicio_id"),
     "pagamentos": ("id", "numero", "valor", "data", "ano", "liquidacao_id", "unidade_id", "favorecido_id",
@@ -88,7 +106,11 @@ COLUNAS_BRONZE = {
     "fichas-receita": ("id", "codigo", "descricao", "valor", "ano", "orgao_id", "exercicio_id"),
     "receitas": ("id", "codigo", "nome", "valor", "ano"),
     "contratos": ("id", "numero", "objeto", "valor", "vigencia_inicio", "vigencia_fim", "favorecido_id",
-                  "aditivos", "fiscal"),
+                  "fornecedor_id", "processo", "licitacao_id", "aditivos", "fiscal"),
+    "reservas-dotacao": ("id", "processo", "licitacao_id", "orgao_id", "exercicio_id", "tipo_reserva",
+                         "ativo", "data", "ano"),
+    "reserva-dotacao-itens": ("id", "reserva_id", "ficha_id", "valor_reservado", "data_reserva", "ano"),
+    "reserva-dotacao-estornos": ("id", "reserva_item_id", "valor_estorno", "data_estorno"),
     "contrato-aditamentos": ("id", "contrato_id", "numero", "valor", "data"),
     "contrato-fiscais": ("id", "contrato_id", "nome"),
     "favorecidos": ("id", "nome", "documento", "tipo"),
