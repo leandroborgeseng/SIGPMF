@@ -223,6 +223,7 @@ function FichaCidadao({ id, voltar }: { id: string; voltar: () => void }) {
         )}
       </section>
       <ArvoreGenealogica id={id} />
+      <VinculoEmpresaAdmin id={id} />
       <div className="portal-grade">
         <SaudeCidadao saude={saude} leitura={leituras.saude} fontes={fontes} />
         <div className="portal-coluna">
@@ -237,6 +238,47 @@ function FichaCidadao({ id, voltar }: { id: string; voltar: () => void }) {
       </div>
       {dialogo && <DialogoRevelar id={id} fechar={() => { setDialogo(false); btnRevelar.current?.focus() }} aoRevelar={revelado} />}
     </article>
+  )
+}
+
+function VinculoEmpresaAdmin({ id }: { id: string }) {
+  const { sessao } = useAuth()
+  const [cnpj, setCnpj] = useState('')
+  const [motivo, setMotivo] = useState('')
+  const [msg, setMsg] = useState<string | null>(null)
+  const [erro, setErro] = useState<string | null>(null)
+  if (sessao?.perfil !== 'admin') return null
+
+  async function enviar(acao: 'confirmar' | 'desfazer') {
+    setErro(null)
+    setMsg(null)
+    try {
+      await api(`/gold/cidadaos/${id}/empresa`, {
+        method: acao === 'confirmar' ? 'POST' : 'DELETE',
+        body: JSON.stringify({ cnpj, motivo }),
+      })
+      setMsg(acao === 'confirmar' ? 'Vínculo confirmado.' : 'Vínculo desfeito.')
+    } catch (e) {
+      const texto = e instanceof ApiErro ? e.message : ''
+      setErro(texto && texto !== 'Erro inesperado.' ? texto : 'Não foi possível gravar o vínculo com a empresa.')
+    }
+  }
+
+  return (
+    <section className="cartao portal-bloco" data-testid="vinculo-empresa-admin" aria-labelledby="t-vinculo-empresa">
+      <h3 id="t-vinculo-empresa">Vínculo com empresa</h3>
+      <p className="sutil">Confirma ou desfaz a ligação deste cidadão a uma empresa. A ação fica na auditoria, com o seu usuário e o horário.</p>
+      <label htmlFor="cnpj-empresa">CNPJ</label>
+      <input id="cnpj-empresa" value={cnpj} onChange={(e) => setCnpj(e.target.value)} inputMode="numeric" autoComplete="off" />
+      <label htmlFor="motivo-empresa">Motivo</label>
+      <textarea id="motivo-empresa" value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+      <div className="acoes">
+        <button type="button" className="btn" onClick={() => enviar('confirmar')}>Confirmar</button>
+        <button type="button" className="btn secundario" onClick={() => enviar('desfazer')}>Desfazer</button>
+      </div>
+      {msg && <p role="status">{msg}</p>}
+      {erro && <p role="alert">{erro}</p>}
+    </section>
   )
 }
 

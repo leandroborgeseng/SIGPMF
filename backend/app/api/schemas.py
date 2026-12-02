@@ -42,6 +42,13 @@ class RevelarIn(BaseModel):
     motivo: str | None = None
 
 
+class EmpresaVinculoIn(BaseModel):
+    """Confirma ou desfaz o vínculo admin. O CNPJ vai no corpo, nunca na URL."""
+    model_config = ConfigDict(extra="forbid")
+    cnpj: str = Field(min_length=1, max_length=32)
+    motivo: str = Field(min_length=5, max_length=300)
+
+
 class CargaIn(BaseModel):
     completa: bool = False
     conjunto: str = Field("base", pattern=r"^(base|saude|cemiterio|saude\+cemiterio)$")

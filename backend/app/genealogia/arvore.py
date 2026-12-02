@@ -138,7 +138,8 @@ def _indicadores(db: Session, indice: Indice, chaves: list[str]) -> dict[str, di
         tum_cid = set(db.scalars(select(Vinculo.cidadao_id).where(
             Vinculo.cidadao_id.in_(cids), Vinculo.sistema == "CEMITERIO")))
         emp_cid = set(db.scalars(select(EmpresaSil.cidadao_id).where(EmpresaSil.cidadao_id.in_(cids))))
-        iss = set(db.scalars(select(CidadaoEmpresa.cidadao_id).where(CidadaoEmpresa.cidadao_id.in_(cids))))
+        iss = set(db.scalars(select(CidadaoEmpresa.cidadao_id).where(
+            CidadaoEmpresa.cidadao_id.in_(cids), CidadaoEmpresa.ativo.is_(True))))
     if cpfs:
         iptu_cpf = set(db.scalars(select(ImovelPossuidor.documento).where(ImovelPossuidor.documento.in_(cpfs))))
         emp_cpf = set(db.scalars(select(EmpresaSil.documento).where(EmpresaSil.documento.in_(cpfs))))
