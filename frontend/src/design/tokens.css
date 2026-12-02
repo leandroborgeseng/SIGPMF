@@ -1,7 +1,9 @@
-/* SIGPMF · tokens PMF (Prefeitura de Franca), iguais ao GestOP/SIGMA (HANDOFF v1: IBM Plex · slate · #0066CC).
-   Proposta UX 30/11/2026. Ainda NÃO importado por nenhuma tela: a migração é tela a tela (ver auditoria U-SDS).
+/* SIGPMF · tokens PMF (Prefeitura de Franca), iguais ao GestOP/SIGMA (HANDOFF v1: IBM Plex · slate · marca em --brand).
+   O portal do cidadão importa este arquivo. .pc-portal repete as variáveis para não herdar
+   --ok-ink/--warn-ink do shell (styles.css ainda sobrescreve :root).
    Regra AA: texto só com --ink, --ink-2, --muted ou --*-ink. --ink-3/--ink-4 só para ícone, borda e desabilitado. */
-:root {
+:root,
+.pc-portal {
   /* Marca */
   --brand: #0066CC; --brand-hover: #005BB5; --brand-bright: #1E7BD6; --brand-soft: #E8F1FC;
   /* Neutros */
@@ -41,7 +43,8 @@
 }
 [data-densidade="cidadao"] { --fs-body: 15px; --lh-body: 24px; --alvo-min: 44px; --linha-tabela: 52px; --cartao-pad: 20px; }
 @media (max-width: 599px) {
-  :root { --fs-display: 24px; --lh-display: 32px; --fs-h1: 22px; --lh-h1: 28px; --gutter: 12px; --margem: 16px; }
+  :root,
+  .pc-portal { --fs-display: 24px; --lh-display: 32px; --fs-h1: 22px; --lh-h1: 28px; --gutter: 12px; --margem: 16px; }
 }
 
 /* Componentes base (prefixo ds- para não colidir com o CSS atual) */
