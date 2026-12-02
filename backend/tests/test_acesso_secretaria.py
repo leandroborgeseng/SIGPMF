@@ -442,7 +442,8 @@ def test_qa2_rotas_de_qualidade_municipes_e_acessos(client, db, rbac, tokens):
 
 # Classificação de TODAS as rotas do app. Rota nova sem classificação = teste falha (QA #50 item 2).
 PESSOAIS = {
-    ("GET", "/api/silver/cidadaos"), ("GET", "/api/silver/cidadaos.csv"), ("GET", "/api/silver/pendencias"),
+    ("GET", "/api/silver/cidadaos"), ("GET", "/api/silver/cidadaos.csv"),
+    ("GET", "/api/silver/lancamentos-invalidos.csv"), ("GET", "/api/silver/pendencias"),
     ("GET", "/api/silver/municipes"), ("GET", "/api/silver/municipes/pendencias"), ("GET", "/api/silver/inconsistencias"),
     ("GET", "/api/silver/empresas"),  # CN4: MEI/empresário individual é pessoa física
     ("GET", "/api/gold/cidadaos/{cid}"), ("GET", "/api/gold/cidadaos/{cid}/tributario"),
@@ -464,6 +465,7 @@ POR_FUNCAO = {
 }
 # admin_lgpd entra por função nestas, com motivo no cabeçalho (TL 29/10); os demais seguem a secretaria dona (prefeito).
 POR_FUNCAO_COM_MOTIVO = {
+    ("GET", "/api/silver/lancamentos-invalidos.csv"),
     ("GET", "/api/silver/pendencias"), ("GET", "/api/silver/inconsistencias"),
     ("POST", "/api/silver/pendencias/{pid}/confirmar-obito"), ("GET", "/api/contagens/{eid}/cpfs-repetidos"),
 } | {("POST", "/api/explorar/" + r) for r in ("conectores", "tabelas", "perfil", "amostra", "funil", "linhagem", "revelar")}

@@ -2,9 +2,9 @@
 
 - AG1: um horário diário por conector (`controle.agendamentos`), ligado/desligado pelo admin. A agenda inteira só roda
   com AGENDA_HABILITADA=true (desligada por padrão) e nunca em APP_ENV=test.
-- AG2: UMA carga por vez, na ordem da agenda, e só dentro de AGENDA_JANELA ("00:00-06:00"; "00:00-24:00" = o dia
-  todo, para a homologação). A carga é a mesma da tela (`carga_completa.iniciar`): mesma trava, checkpoint, pausa
-  entre lotes, limite de disco e auditoria; o agendador espera ela terminar antes de passar para a próxima.
+- AG2: cargas na ordem da agenda, só dentro de AGENDA_JANELA ("00:00-06:00"; "00:00-24:00" = o dia todo).
+  A espera de cada uma é min(AGENDA_ESPERA_MAX_H, fim da janela). Se passar disso, fica "demorada" e o ciclo
+  segue para itens de outra origem. Duas cargas da mesma origem não rodam juntas. A carga é a mesma da tela.
 - AG3: antes de ler, compara a assinatura da origem (COUNT(*) e MAX(campo incremental) por tabela, pelo guard) com a
   da última carga bem-sucedida. Igual -> "sem_mudanca": nenhuma linha é lida e prata/ouro não são reconstruídas.
 - AG4: falha -> nova tentativa depois de AGENDA_REESPERA_MIN, até AGENDA_TENTATIVAS; depois fica para o dia seguinte.
@@ -18,6 +18,7 @@
 - Parcial (teto de lotes) não conta como completa: uma carga de N lotes leva ~N noites até a primeira incremental.
   Parcial em execuções seguidas gera log WARNING `agenda_parcial_repetida` e o alerta por e-mail (se configurado).
 """
+import inspect
 import logging
 import re
 import smtplib
@@ -81,6 +82,50 @@ def na_janela(minuto: int, ini: int, fim: int) -> bool:
     if dia_todo(ini, fim):
         return True
     return ini <= minuto < fim if ini < fim else (minuto >= ini or minuto < fim)
+
+
+def chave_origem(conector: str) -> str:
+    """Origem ocupada: a API SIL é uma; cada banco SQL Server é outra."""
+    if conector in cc.CONECTORES_API:
+        return f"api:{conector}"
+    par = cc.CONECTORES.get(conector)
+    if par:
+        return f"banco:{par[1].lower()}"
+    return f"outro:{conector}"
+
+
+def origens_ocupadas(db: Session) -> set[str]:
+    """Cargas de conector ainda vivas. Amostra e enriquecimento não ocupam: a agenda da noite
+    começa depois da amostra da tela, que grava bronze numa execução que pode seguir em andamento."""
+    sistemas = db.scalars(select(Execucao.sistema).where(
+        Execucao.status == "em_andamento", Execucao.tipo == ccomp.TIPO, Execucao.sistema.is_not(None))).all()
+    por_sistema = {par[0]: nome for nome, par in cc.CONECTORES.items()}
+    out: set[str] = set()
+    for sis in sistemas:
+        conector = por_sistema.get(sis)
+        out.add(chave_origem(conector) if conector else f"outro:{str(sis).lower()}")
+    return out
+
+
+def espera_segundos(agora: datetime | None = None) -> float:
+    """min(AGENDA_ESPERA_MAX_H, o que falta para a janela fechar). Fora da janela, vale o teto de horas."""
+    s = get_settings()
+    agora = agora or datetime.now(UTC)
+    if agora.tzinfo is None:
+        agora = agora.replace(tzinfo=UTC)
+    teto = float(s.agenda_espera_max_h) * 3600
+    ini, fim = janela(s.agenda_janela)
+    local = agora.astimezone(_fuso())
+    minuto = local.hour * 60 + local.minute
+    if not na_janela(minuto, ini, fim) or dia_todo(ini, fim):
+        return teto
+    if ini < fim:
+        falta_min = fim - minuto
+    elif minuto >= ini:
+        falta_min = (1440 - minuto) + fim
+    else:
+        falta_min = fim - minuto
+    return max(0.0, min(teto, float(falta_min * 60 - local.second)))
 
 
 def minutos(hhmm: str) -> int:
@@ -506,10 +551,36 @@ def _encerra(db: Session, ag: Agendamento, status: str, mensagem: str, agora: da
     return status
 
 
-def aguardar(db: Session, ex_id: int, parar: threading.Event | None = None) -> Execucao:
-    """Espera a carga (thread em background) sair de em_andamento, com limite AGENDA_ESPERA_MAX_H."""
+def _chamar_espera(esperar, db: Session, ex_id: int, parar, limite_s: float) -> Execucao:
+    """O teste antigo espera (db, ex_id, parar). O limite da janela só vai para quem declara limite_s."""
+    try:
+        params = inspect.signature(esperar).parameters
+    except (TypeError, ValueError):
+        params = {}
+    if "limite_s" in params or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return esperar(db, ex_id, parar, limite_s=limite_s)
+    return esperar(db, ex_id, parar)
+
+
+def espelhar_execucao(db: Session, ex: Execucao) -> None:
+    """O status da agenda acompanha a execução. Interrompida não pode ficar em_andamento na agenda."""
+    if ex.status == "em_andamento":
+        return
+    ag = db.scalar(select(Agendamento).where(
+        Agendamento.ultima_execucao_id == ex.id, Agendamento.ultimo_status == "em_andamento"))
+    if ag is None:
+        return
+    ag.ultimo_status = ex.status
+    if ex.mensagem:
+        ag.ultima_mensagem = ex.mensagem[:MAX_MENSAGEM]
+    ag.ultimo_fim_em = ex.finalizado_em or datetime.now(UTC)
+
+
+def aguardar(db: Session, ex_id: int, parar: threading.Event | None = None, *, limite_s: float | None = None) -> Execucao:
+    """Espera a carga sair de em_andamento, no máximo até o fim da janela ou AGENDA_ESPERA_MAX_H."""
     s = get_settings()
-    limite = time.monotonic() + s.agenda_espera_max_h * 3600
+    teto = espera_segundos() if limite_s is None else float(limite_s)
+    limite = time.monotonic() + max(0.0, teto)
     while True:
         db.expire_all()
         ex = db.get(Execucao, ex_id)
@@ -577,11 +648,11 @@ def executar(db: Session, ag: Agendamento, agora: datetime | None = None, leitor
     db.commit()
     if forcado:
         _consome_forcar(db, ag, ex.id)
-    ex = esperar(db, ex.id, parar)
+    ex = _chamar_espera(esperar, db, ex.id, parar, espera_segundos(agora))
     db.refresh(ag)
     if ex.status == "em_andamento":
-        return _encerra(db, ag, "demorada", f"A carga de {nome} passou de {s.agenda_espera_max_h} h e segue em "
-                                            "andamento; a agenda não inicia outra até ela terminar.", agora, resolvido=True)
+        return _encerra(db, ag, "demorada", f"A carga de {nome} passou do tempo desta janela e segue em andamento. "
+                                            "A agenda continua com as origens que não estão ocupadas.", agora, resolvido=True)
     if ex.status == "sucesso":
         _alerta_tabela_vazia(ag, ex)
         ag.assinatura_origem = assin
@@ -644,6 +715,8 @@ def ciclo(db: Session, agora: datetime | None = None, leitores: dict | None = No
             break
         momento = agora if relogio_fixo else datetime.now(UTC)
         if (ag.conector not in ccomp.CONECTORES_COMPLETA and ag.conector not in (EDUCACAO, CONTAGENS, AUDESP, RH_PORTAL, CUBOS, ANS)) or not devido(ag, momento, ini, fim):
+            continue
+        if ag.conector in cc.CONECTORES and chave_origem(ag.conector) in origens_ocupadas(db):
             continue
         leitor = (leitores or {}).get(ag.conector)
         feitos.append((ag.conector, executar(db, ag, momento, leitor=leitor, esperar=esperar, parar=parar)))

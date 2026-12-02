@@ -136,7 +136,9 @@ def tributario(db: Session, cid: str) -> dict:
     imoveis = {i.codi: i for i in db.scalars(select(Imovel).where(Imovel.codi.in_([p.codi for p in posses])))} if posses else {}
     chaves = [p.codi for p in posses] + [i.inscricao for i in imoveis.values() if i.inscricao]
     enderecos = _salvo(db, lambda: enderecos_por_inscricoes(db, chaves), {})
-    lancs = list(db.scalars(select(Lancamento).where(Lancamento.cidadao_id == cid)
+    from app.silver.faixa_lancamento import filtro_publico
+    publico = filtro_publico()
+    lancs = list(db.scalars(select(Lancamento).where(Lancamento.cidadao_id == cid, publico)
                             .order_by(Lancamento.vencimento.desc().nulls_last()).limit(200)))
     divs = list(db.scalars(select(DividaAtiva).where(DividaAtiva.cidadao_id == cid).order_by(DividaAtiva.ano.desc())))
     hoje = date.today()
@@ -145,8 +147,8 @@ def tributario(db: Session, cid: str) -> dict:
     insc_div = dict(db.execute(select(Imovel.codi, Imovel.inscricao).where(
         Imovel.codi.in_({d.codi for d in divs}))).all()) if divs else {}
     em_aberto = db.execute(select(Lancamento.valor, Lancamento.vencimento).where(
-        Lancamento.cidadao_id == cid, Lancamento.pago.is_(False))).all()
-    total_lancs = db.scalar(select(func.count()).select_from(Lancamento).where(Lancamento.cidadao_id == cid)) or 0
+        Lancamento.cidadao_id == cid, Lancamento.pago.is_(False), publico)).all()
+    total_lancs = db.scalar(select(func.count()).select_from(Lancamento).where(Lancamento.cidadao_id == cid, publico)) or 0
     vencido = [x for x in em_aberto if x.vencimento and x.vencimento < hoje]
     ativa = [d for d in divs if d.em_aberto]
     return {

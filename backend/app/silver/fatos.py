@@ -23,16 +23,55 @@ from app.models.camadas import (
     Vinculo,
 )
 from app.silver.endereco_imovel import endereco_do_imovel, enderecos_por_inscricoes, titulo_posse
+from app.silver.faixa_lancamento import filtro_publico
 from app.silver.tributario import _d, _grava, _i, _s, _ultimas
 
 NOMES_TRIBUTO = {"001": "IPTU", "002": "ISS", "003": "Taxas"}
 
 
-def nomes(db: Session) -> dict[str, dict]:
+# A primeira tabela da lista ganha. Aux_Especialidades continua o padrão; o dicionário do DBA entra na frente quando existir.
+_COLUNAS_ESPECIALIDADE = {"Aux_Especialidades": ("Codi_Espe", "Desc_Espe")}
+
+
+def nomes(db: Session, tabelas_especialidade: list[str] | None = None) -> dict[str, dict]:
     """Dimensões lidas da bronze: unidades, vacinas e especialidades (código -> nome)."""
     vac = {_i(d.get("Cod_Vacina")): (_s(d.get("Vacina"), 60), _s(d.get("Dose"), 10)) for _io, d in _ultimas(db, "SAUDE", "Aux_Vacina")}
-    esp = {_i(d.get("Codi_Espe")): _s(d.get("Desc_Espe"), 80) for _io, d in _ultimas(db, "SAUDE", "Aux_Especialidades")}
+    esp: dict[int, str] = {}
+    for tabela in tabelas_especialidade or ["Aux_Especialidades"]:
+        cod, desc = _COLUNAS_ESPECIALIDADE.get(tabela, ("Codi_Espe", "Desc_Espe"))
+        for _io, d in _ultimas(db, "SAUDE", tabela):
+            codigo = _i(d.get(cod))
+            if codigo is None or codigo in esp:
+                continue
+            nome = _s(d.get(desc), 80)
+            if nome:
+                esp[codigo] = nome
     return {"vacinas": vac, "especialidades": esp}
+
+
+def percentual_sem_nome(total: int, sem_nome: int) -> float:
+    if not total:
+        return 0.0
+    return round(100.0 * sem_nome / total, 1)
+
+
+def nota_especialidades(db: Session) -> str:
+    """Percentual sem nome e o tamanho do dicionário carregado. A segunda tabela não entra na política nesta entrega."""
+    from sqlalchemy import func, select
+
+    from app.models.camadas import Agendamento, Atendimento
+    dims = nomes(db)["especialidades"]
+    conhecidos = [c for c in dims if c is not None]
+    frases = []
+    for rotulo, modelo in (("atendimentos", Atendimento), ("agendamentos", Agendamento)):
+        col = modelo.especialidade
+        sem = (col.is_not(None) & col.not_in(conhecidos)) if conhecidos else col.is_not(None)
+        total, faltando = db.execute(select(func.count(), func.count().filter(sem)).select_from(modelo)).one()
+        pct = percentual_sem_nome(int(total or 0), int(faltando or 0))
+        texto = f"{pct:.1f}".replace(".", ",")
+        frases.append(f"{texto}% dos {rotulo} com especialidade sem nome no cadastro da Saúde")
+    frases.append(f"O dicionário da Saúde (Aux_Especialidades) tem {len(dims)} códigos.")
+    return " ".join(frases)
 
 
 def rotulo_especialidade(codigo: int | None, especialidades: dict) -> str:
@@ -120,7 +159,8 @@ def _eventos(db: Session, unidades: dict, dims: dict):
         yield Evento(cidadao_id=p.cidadao_id, data=p.desde.date(), area="impostos", tipo="posse",
                      titulo=titulo_posse(p.codi, endereco_do_imovel(enderecos, p.codi, inscricoes.get(p.codi))),
                      fonte="IPTU")
-    for x in db.scalars(select(Lancamento).where(Lancamento.cidadao_id.is_not(None), Lancamento.vencimento.is_not(None))):
+    for x in db.scalars(select(Lancamento).where(
+            Lancamento.cidadao_id.is_not(None), Lancamento.vencimento.is_not(None), filtro_publico(hoje))):
         trib = NOMES_TRIBUTO.get(x.tributo or "", "Tributo")
         if x.pago and x.pagamento:
             yield Evento(cidadao_id=x.cidadao_id, data=x.pagamento, area="impostos", tipo="pagamento",

@@ -50,6 +50,31 @@ describe('painéis de gestão (onda 4)', () => {
     expect(within(lista).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['PS Norte9,8 mil', 'UBS Centro6,1 mil'])
     expect(screen.getAllByText(/Sem dados ainda/).length).toBeGreaterThan(0)  // agendamentos vazios
     expect(screen.getByText('41,2% dos agendamentos com especialidade sem nome no cadastro da Saúde')).toBeVisible()  // ES2
+    expect(screen.getAllByText(/12,5% dos atendimentos com especialidade sem nome no cadastro da Saúde/).length).toBeGreaterThan(0)
+  })
+  it('fazenda: exercício e vencimento fora da faixa aparecem na qualidade', async () => {
+    mock(200, {
+      atualizado_em: null,
+      series: {
+        ...SERIES,
+        qualidade_exercicio_invalido: [k('contagem', 2), k('valor', 30)],
+        qualidade_vencimento_invalido: [k('contagem', 1), k('valor', 7)],
+      },
+    })
+    montar(<PainelFazenda />)
+    expect(await screen.findByText('Exercício inválido na origem (Financeiro): 2 lançamentos, R$ 30')).toBeVisible()
+    expect(screen.getByText('Vencimento inválido: 1 lançamentos, R$ 7')).toBeVisible()
+  })
+  it('fazenda: exercício incompleto na fonte não aparece como queda', async () => {
+    mock(200, {
+      atualizado_em: null,
+      series: {
+        ...SERIES,
+        trib_exercicio_incompleto: [k('Exercício 2026 de IPTU incompleto na fonte (Financeiro)', 1)],
+      },
+    })
+    montar(<PainelFazenda />)
+    expect(await screen.findByText('Exercício 2026 de IPTU incompleto na fonte (Financeiro)')).toBeVisible()
   })
   it('fazenda: onde está o dinheiro e erro com tentar de novo', async () => {
     mock(200, { atualizado_em: null, series: SERIES })

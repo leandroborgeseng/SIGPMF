@@ -19,6 +19,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.models.controle import Execucao
+from app.silver.faixa_lancamento import SQL_PUBLICO
 from app.silver.fatos import NOMES_TRIBUTO, nomes
 
 log = logging.getLogger("sigpmf.cubos")
@@ -95,8 +96,9 @@ PASSOS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
                COALESCE(sum(l.valor) FILTER (WHERE l.vencimento < current_date), 0) AS vencido,
                COALESCE(sum(l.valor) FILTER (WHERE l.vencimento < current_date AND NOT l.pago), 0) AS vencido_aberto
         FROM silver.lancamentos l LEFT JOIN silver.imoveis i ON i.codi = l.codi LEFT JOIN gold.cubo_aux_codigo_bairro c ON c.cd_bai = i.cd_bairro
+        WHERE {PUBLICO}
         GROUP BY 1, 2, 3, 4, 5
-    """.replace("{TRIBUTO}", _TRIBUTO), ("exercicio", "bairro_id")),
+    """.replace("{TRIBUTO}", _TRIBUTO).replace("{PUBLICO}", SQL_PUBLICO), ("exercicio", "bairro_id")),
     ("cubo_divida", f"""
         SELECT d.ano, COALESCE(n.descricao, 'Natureza ' || d.natureza, 'Não informada') AS natureza, COALESCE(c.bairro_id, 0) AS bairro_id, {_FAIXA_SALDO} AS faixa_saldo,
                COALESCE(d.protestos, 0) > 0 AS protestada, COALESCE(d.processo, '') <> '' AS em_processo,

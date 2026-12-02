@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
-from sqlalchemy import func, select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -40,6 +40,7 @@ from app.models.camadas import (
     Endereco,
     Identificador,
     Inconsistencia,
+    Lancamento,
     Municipe,
     MunicipePendencia,
     RegistroBronze,
@@ -775,6 +776,32 @@ def exporta_csv(req: Request, u: Usuario = Depends(usuario_atual), db: Session =
     return "\n".join(linhas) + "\n"
 
 
+@api.get("/silver/lancamentos-invalidos.csv", response_class=PlainTextResponse)
+def exporta_lancamentos_invalidos(req: Request, u: Usuario = Depends(usuario_atual), db: Session = Depends(get_db)):
+    """Lançamentos fora da faixa de exercício ou vencimento. Só admin_lgpd, com motivo. Sem correção da prata."""
+    import csv
+    import io
+
+    from app.silver.faixa_lancamento import fora_exercicio, fora_vencimento
+    if u.perfil != "admin_lgpd":
+        raise HTTPException(403, "Só o perfil admin_lgpd exporta lançamentos fora da faixa.")
+    motivo = (req.headers.get("x-sigpmf-motivo") or "").strip()
+    if len(motivo) < acs.MOTIVO_MIN:
+        audita(db, u.email, "exporta_lancamentos_invalidos_recusado", "lancamentos_invalidos",
+               {"motivo": "motivo_curto"}, _ip(req))
+        raise HTTPException(400, f"Informe o motivo (mínimo de {acs.MOTIVO_MIN} caracteres).")
+    audita(db, u.email, "exporta_lancamentos_invalidos", "lancamentos_invalidos", {"motivo": motivo[:300]}, _ip(req))
+    rows = db.execute(select(Lancamento.contribuinte, Lancamento.exercicio, Lancamento.tributo, Lancamento.parcela)
+                      .where(or_(fora_exercicio(), fora_vencimento()))
+                      .order_by(Lancamento.exercicio, Lancamento.tributo, Lancamento.parcela, Lancamento.id))
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["contribuinte", "exercicio", "tributo", "parcela"])
+    for contribuinte, exercicio, tributo, parcela in rows:
+        w.writerow([contribuinte or "", exercicio, tributo or "", parcela if parcela is not None else ""])
+    return buf.getvalue()
+
+
 @api.get("/silver/pendencias", dependencies=[Depends(acs.dom_ou_lgpd("qualidade_dados"))])
 def pendencias(db: Session = Depends(get_db)):
     return [{"id": p.id, "sistema": p.sistema, "tabela": p.tabela, "chave_origem": p.chave_origem, "motivo": p.motivo,
@@ -998,7 +1025,9 @@ def tributario_do_cidadao(cid: str, req: Request, u: Usuario = Depends(usuario_a
     chaves_end = [p.codi for p in posses]
     chaves_end += [i.inscricao for i in imoveis.values() if i.inscricao]
     enderecos = enderecos_por_inscricoes(db, chaves_end)
-    lancs = list(db.scalars(select(Lancamento).where(Lancamento.cidadao_id == cid)
+    from app.silver.faixa_lancamento import filtro_publico
+    publico = filtro_publico()
+    lancs = list(db.scalars(select(Lancamento).where(Lancamento.cidadao_id == cid, publico)
                             .order_by(Lancamento.vencimento.desc().nulls_last()).limit(200)))
     divs = list(db.scalars(select(DividaAtiva).where(DividaAtiva.cidadao_id == cid).order_by(DividaAtiva.ano.desc())))
     hoje = _date.today()
@@ -1007,8 +1036,9 @@ def tributario_do_cidadao(cid: str, req: Request, u: Usuario = Depends(usuario_a
     # origem legível da dívida: imóvel (silver.imoveis) pelo CODI da linha do débito
     insc_div = dict(db.execute(select(Imovel.codi, Imovel.inscricao).where(Imovel.codi.in_({d.codi for d in divs}))).all()) if divs else {}
     # os totais contam TODOS os lançamentos; a lista é que para nos 200 mais recentes
-    em_aberto = db.execute(select(Lancamento.valor, Lancamento.vencimento).where(Lancamento.cidadao_id == cid, Lancamento.pago.is_(False))).all()
-    total_lancs = db.scalar(select(func.count()).select_from(Lancamento).where(Lancamento.cidadao_id == cid)) or 0
+    em_aberto = db.execute(select(Lancamento.valor, Lancamento.vencimento).where(
+        Lancamento.cidadao_id == cid, Lancamento.pago.is_(False), publico)).all()
+    total_lancs = db.scalar(select(func.count()).select_from(Lancamento).where(Lancamento.cidadao_id == cid, publico)) or 0
     vencido = [x for x in em_aberto if x.vencimento and x.vencimento < hoje]
     ativa = [d for d in divs if d.em_aberto]  # DP-P20: só D/G/P/B com saldo líquido
     from app.gold.procedencia import carimbo, marco_ouro

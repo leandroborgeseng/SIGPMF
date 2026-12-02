@@ -8,9 +8,10 @@ import { BarrasH, Cabecalho, ColunasMes, FonteRodape, Kpi, Painel, kpi, mesCurto
 
 const SERIES_GERAL = ['kpi', 'trib_lancado_mes', 'trib_pago_mes', 'saude_atend_mes']
 const SERIES_SAUDE = ['kpi', 'saude_atend_mes', 'saude_atend_unidade', 'saude_espera_especialidade', 'saude_agend_especialidade',
-  'saude_vacina_mes', 'saude_vacina_tipo', 'saude_especialidade_sem_nome']
+  'saude_vacina_mes', 'saude_vacina_tipo', 'saude_especialidade_sem_nome', 'saude_especialidade_dicionario']
 const SERIES_FAZENDA = ['kpi', 'trib_lancado_mes', 'trib_pago_mes', 'trib_inadimplencia_tributo', 'trib_divida_ano',
-  'trib_devedores_faixa', 'trib_saldo_faixa', 'trib_maiores_saldos']
+  'trib_devedores_faixa', 'trib_saldo_faixa', 'trib_maiores_saldos', 'qualidade_exercicio_invalido', 'qualidade_vencimento_invalido',
+  'trib_exercicio_incompleto']
 
 const CONSULTA = { cubo: 'saude', medidas: ['eventos'], ocultar: ['vacina', 'tipo'] }
 const AGENDAMENTO = { cubo: 'saude', ocultar: ['vacina', 'tipo'] }
@@ -18,6 +19,14 @@ const VACINA = { cubo: 'saude', medidas: ['eventos'], ocultar: ['especialidade',
 const SO_HISTORICO = 'Todo o histórico carregado'
 const consultasDoMes = (p: string): Detalhe => ({ ...CONSULTA, titulo: `Atendimentos em ${mesCurto(p)}`, fixos: { tipo: 'consulta', ...doPeriodo(p) }, caminho: ['especialidade', 'unidade', 'bairro', 'faixa'] })
 const tributosDoMes = (p: string): Detalhe => ({ titulo: `Vencimentos em ${mesCurto(p)}`, cubo: 'tributario', fixos: doPeriodo(p, 'ano_venc'), caminho: ['tributo', 'bairro', 'exercicio'], medidas: ['lancado', 'pago', 'vencido_aberto'] })
+
+function avisoFaixa(d: Parameters<typeof serie>[0], nome: string, rotulo: string) {
+  const itens = serie(d, nome)
+  const n = itens.find((p) => p.dim === 'contagem')?.valor ?? 0
+  if (!n) return null
+  const v = itens.find((p) => p.dim === 'valor')?.valor ?? 0
+  return `${rotulo}: ${num(n)} lançamentos, ${reais(v)}`
+}
 
 function Estado({ falhou, carregar }: { falhou: boolean; carregar: () => void }) {
   return falhou ? <Erro texto="Não foi possível carregar os indicadores. Tente novamente em instantes." onRetry={carregar} /> : <Esqueleto linhas={4} />
@@ -68,7 +77,11 @@ export function PainelSaude() {
   const { abrir, gaveta } = useDetalhe()
   // ES2: parte dos códigos de especialidade não tem nome no cadastro da Saúde (Aux_Especialidades); o painel avisa
   const semNome = serie(d, 'saude_especialidade_sem_nome').find((p) => p.dim === 'agendamentos')?.valor ?? 0
+  const semAtend = serie(d, 'saude_especialidade_sem_nome').find((p) => p.dim === 'atendimentos')?.valor ?? 0
+  const nDic = serie(d, 'saude_especialidade_dicionario').find((p) => p.dim === 'Aux_Especialidades')?.valor
   const avisoEsp = semNome > 0 ? `${pct(semNome)} dos agendamentos com especialidade sem nome no cadastro da Saúde` : undefined
+  const avisoAtend = semAtend > 0 ? `${pct(semAtend)} dos atendimentos com especialidade sem nome no cadastro da Saúde` : undefined
+  const avisoDic = nDic != null ? `O dicionário da Saúde (Aux_Especialidades) tem ${num(nDic)} códigos.` : undefined
   return (
     <section aria-labelledby="t-saude" className="painel">
       <Cabecalho kicker="Gestão" titulo="Saúde" sub="Atendimentos, filas e vacinação — sem conteúdo clínico; grupos com menos de 5 casos ficam ocultos." atualizado={d?.atualizado_em} />
@@ -80,6 +93,7 @@ export function PainelSaude() {
             <Kpi rotulo="Vacinas aplicadas (24 meses)" valor={num(kpi(d, 'vacinas_24m'))} tom="bom" />
           </div>
           <FonteRodape fonte="SAUDE" atualizadoEm={d.procedencia?.saude_atend_mes?.fonte_atualizado_em ?? d.atualizado_em} />
+          {(avisoAtend || avisoDic) && <p className="sutil">{[avisoAtend, avisoDic].filter(Boolean).join(' · ')}</p>}
           <div className="painel-grade">
             <Painel titulo="Atendimentos por mês" nota="clique num mês para detalhar" largo fonte="SAUDE" atualizadoEm={d.procedencia?.saude_atend_mes?.fonte_atualizado_em ?? d.atualizado_em}><ColunasMes a={serie(d, 'saude_atend_mes')} rotuloA="Atendimentos" aoAbrir={(p) => abrir(consultasDoMes(p))} /></Painel>
             <Painel titulo="Atendimentos por unidade (12 meses)" fonte="SAUDE" atualizadoEm={d.atualizado_em}><BarrasH pontos={serie(d, 'saude_atend_unidade')} rotulo="Atendimentos por unidade"
@@ -94,7 +108,7 @@ export function PainelSaude() {
               aoAbrir={(v) => abrir({ ...VACINA, titulo: v, sub: `Doses aplicadas. ${SO_HISTORICO}.`, fixos: { tipo: 'vacina', vacina: v }, caminho: ['ano', 'mes', 'unidade', 'bairro', 'faixa'] })} /></Painel>
             <Painel titulo="Vacinação por mês" largo fonte="SAUDE" atualizadoEm={d.atualizado_em}><ColunasMes a={serie(d, 'saude_vacina_mes')} rotuloA="Doses" meses={24}
               aoAbrir={(p) => abrir({ ...VACINA, titulo: `Doses em ${mesCurto(p)}`, fixos: { tipo: 'vacina', ...doPeriodo(p) }, caminho: ['vacina', 'unidade', 'bairro', 'faixa'] })} /></Painel>
-            <Painel titulo="Explorar os atendimentos" nota="clique numa linha para descer de nível" largo fonte="SAUDE" atualizadoEm={d.atualizado_em}>
+            <Painel titulo="Explorar os atendimentos" nota={[avisoAtend, avisoDic, 'clique numa linha para descer de nível'].filter(Boolean).join(' · ')} largo fonte="SAUDE" atualizadoEm={d.atualizado_em}>
               <DrillCubo {...CONSULTA} fixos={{ tipo: 'consulta' }} caminho={['ano', 'mes', 'especialidade', 'unidade', 'bairro', 'faixa']} nomeArquivo="atendimentos" />
             </Painel>
           </div>
@@ -111,6 +125,9 @@ export function PainelFazenda() {
   const top = serie(d, 'trib_maiores_saldos')
   const totalDivida = kpi(d, 'divida_ativa') ?? 0
   const top10 = [...top].sort((a, b) => b.valor - a.valor).slice(0, 10).reduce((s, p) => s + p.valor, 0)
+  const qExercicio = avisoFaixa(d, 'qualidade_exercicio_invalido', 'Exercício inválido na origem (Financeiro)')
+  const qVencimento = avisoFaixa(d, 'qualidade_vencimento_invalido', 'Vencimento inválido')
+  const incompletos = serie(d, 'trib_exercicio_incompleto').map((p) => p.dim).filter(Boolean)
   return (
     <section aria-labelledby="t-fazenda" className="painel">
       <Cabecalho kicker="Gestão" titulo="Fazenda" sub="Arrecadação, inadimplência e dívida ativa. Devedores por imóvel, sem identificação." atualizado={d?.atualizado_em} />
@@ -125,6 +142,13 @@ export function PainelFazenda() {
             <Kpi rotulo="Inscrições protestadas" valor={num(kpi(d, 'protestadas'))} />
           </div>
           <FonteRodape fonte="FINANCEIRO · DIVIDA" atualizadoEm={d.atualizado_em} />
+          {(qExercicio || qVencimento || incompletos.length > 0) && (
+            <div>
+              {qExercicio && <p className="sutil">{qExercicio}</p>}
+              {qVencimento && <p className="sutil">{qVencimento}</p>}
+              {incompletos.map((t) => <p key={t} className="sutil">{t}</p>)}
+            </div>
+          )}
           <div className="painel-grade">
             <Painel titulo="Lançado × arrecadado por mês de vencimento" largo fonte="FINANCEIRO" atualizadoEm={d.procedencia?.trib_lancado_mes?.fonte_atualizado_em ?? d.atualizado_em}>
               <ColunasMes a={serie(d, 'trib_lancado_mes')} b={serie(d, 'trib_pago_mes')} rotuloA="Lançado" rotuloB="Arrecadado" formato={reais} aoAbrir={(p) => abrir(tributosDoMes(p))} />

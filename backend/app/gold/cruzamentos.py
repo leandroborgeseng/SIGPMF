@@ -229,7 +229,10 @@ def cidade(db: Session) -> list[dict]:
         out.append(_achado("falecido_imovel", "Falecidos ainda donos de imóvel", fal[0], "n", f"Pessoas com óbito registrado e posse ativa de {_fmt(float(fal[1]), 'n')} imóveis.",
                            ["Cemitério/Saúde", "IPTU"], "Atualizar o cadastro: carnês podem estar indo para quem morreu."))
     fal_d = db.execute(text("""SELECT count(DISTINCT c.cidadao_id), COALESCE(sum(l.valor), 0) FROM silver.cidadaos c
-                               JOIN silver.lancamentos l ON l.cidadao_id = c.cidadao_id AND l.pago IS NOT TRUE AND l.vencimento < current_date WHERE c.falecido""")).one()
+                               JOIN silver.lancamentos l ON l.cidadao_id = c.cidadao_id AND l.pago IS NOT TRUE AND l.vencimento < current_date
+                               AND l.exercicio BETWEEN 1990 AND (EXTRACT(YEAR FROM current_date)::int + 5)
+                               AND EXTRACT(YEAR FROM l.vencimento)::int BETWEEN 1990 AND (EXTRACT(YEAR FROM current_date)::int + 10)
+                               WHERE c.falecido""")).one()
     if fal_d[0] >= MINIMO:
         out.append(_achado("falecido_debito", "Débito vencido em nome de falecidos", fal_d[1], "brl", f"{_fmt(float(fal_d[0]), 'n')} pessoas com óbito registrado e parcelas vencidas em aberto.",
                            ["Cemitério/Saúde", "Fazenda"], "Separar da cobrança comum: o caminho é o espólio."))
@@ -269,10 +272,26 @@ def tudo(db: Session) -> dict:
         return {"calculado": False, "medidas": [], "bairros": [], "destaques": [], "correlacoes": [], "cidade": []}
     gen = geracao(db) or ""
     if gen in _cache:
-        return _cache[gen]
+        return _com_aviso_debito(db, _cache[gen])
     linhas = matriz(db)
     r = {"calculado": True, "gerado_em": gen, "medidas": [{"chave": k, "nome": v[0], "formato": v[1], "bom": v[2]} for k, v in MEDIDAS.items()],
          "bairros": linhas, "destaques": destaques(linhas), "correlacoes": correlacoes(linhas), "cidade": cidade(db)}
     _cache.clear()
     _cache[gen] = r
-    return r
+    return _com_aviso_debito(db, r)
+
+
+def _com_aviso_debito(db: Session, r: dict) -> dict:
+    """O percentual e a contagem de empresas com débito saem da tela quando a SIL marcou quase todas."""
+    from app.silver.faixa_lancamento import aviso_debito_sil
+    if not r.get("calculado"):
+        return r
+    aviso = aviso_debito_sil(db)
+    if not aviso:
+        return {**r, "aviso_debito": None}
+    return {
+        **r,
+        "aviso_debito": aviso,
+        "bairros": [{**b, "pct_empresas_debito": None} for b in r.get("bairros") or []],
+        "cidade": [c for c in r.get("cidade") or [] if c.get("id") != "fornecedor_debito"],
+    }
