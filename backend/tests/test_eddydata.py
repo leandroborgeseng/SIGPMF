@@ -1016,6 +1016,17 @@ def test_programas_filtram_por_ppa(monkeypatch):
     assert queries == [{"ppa.id": "7701"}, {"ppa.id": "7702"}]
 
 
+def test_fichas_receita_filtram_por_orgao_e_exercicio(monkeypatch):
+    linhas, queries = _params_do_recurso(monkeypatch, "fichas-receita")
+    assert linhas and all(x["descricao"] == "ZZTESTE" for x in linhas)
+    assert queries == [
+        {"orgao_id": "88011", "exercicio_id": "77025", "relations": "orgao,exercicio"},
+        {"orgao_id": "88011", "exercicio_id": "77026", "relations": "orgao,exercicio"},
+        {"orgao_id": "88012", "exercicio_id": "77025", "relations": "orgao,exercicio"},
+        {"orgao_id": "88012", "exercicio_id": "77026", "relations": "orgao,exercicio"},
+    ]
+
+
 def test_acoes_filtram_por_ppa(monkeypatch):
     linhas, queries = _params_do_recurso(
         monkeypatch, "acoes",
