@@ -62,8 +62,8 @@ class _Cursor:
 
 
 class _Sessao:
-    def __init__(self, cliente: ClienteEddydata, hoje: date, atras: int):
-        self.cliente, self.hoje, self.atras = cliente, hoje, atras
+    def __init__(self, cliente: ClienteEddydata, hoje: date, atras: int, frente: int):
+        self.cliente, self.hoje, self.atras, self.frente = cliente, hoje, atras, frente
         self.ppas: list[int] = []
         self.orgaos: list[int] = []
         self.exercicios: list[int] = []
@@ -121,7 +121,7 @@ class EddydataConnector:
             raise EddydataDesabilitado(self.config.motivo_desligado())
         s = _Sessao(ClienteEddydata(self.config, transport=self.transporte, relogio=self.relogio,
                                     dormir=self.dormir, relogio_epoch=self.relogio_epoch),
-                    self.hoje, self.config.exercicios_atras)
+                    self.hoje, self.config.exercicios_atras, self.config.exercicios_frente)
         if self._cache is not None:
             s.ppas, s.orgaos, s.exercicios = self._cache
             s.inicio, s.pronto = self._inicio, True
@@ -249,7 +249,8 @@ class EddydataConnector:
         self._amostra_exercicios(conn, achados)
         conn.ppas = sorted(achados.ppas)
         conn.orgaos = sorted(achados.orgaos)
-        conn.exercicios = exercicios_no_intervalo(achados.exercicios, conn.hoje, conn.atras)
+        conn.exercicios = exercicios_no_intervalo(
+            achados.exercicios, conn.hoje, conn.atras, conn.frente)
         conn.pronto = True
         self._cache = (conn.ppas, conn.orgaos, conn.exercicios)
         log.info("EDDYDATA escopo ppas=%d orgaos=%d exercicios=%d", len(conn.ppas), len(conn.orgaos),

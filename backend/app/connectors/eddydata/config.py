@@ -74,6 +74,8 @@ class ConfigEddydata:
     assinatura: str
     exercicios_atras: int
     carregar_almox: bool
+    # Aditivo: omissão continua no padrão 1 (ano seguinte). Não grava ambiente.
+    exercicios_frente: int = 1
     backoff_s: float = 0.5
     backoff_max_s: float = 30.0
 
@@ -131,6 +133,7 @@ class ConfigEddydata:
             "req_por_s": self.req_por_s,
             "almox_na_carga": self.carregar_almox,
             "exercicios_atras": self.exercicios_atras,
+            "exercicios_frente": self.exercicios_frente,
             "homologacao": self.usar_homolog,
         }
 
@@ -158,5 +161,6 @@ class ConfigEddydata:
             limite_pagina=int(_num("EDDYDATA_LIMITE_PAGINA", 200, 1, 1000)),
             assinatura=modo,
             exercicios_atras=int(_num("EDDYDATA_EXERCICIOS_ATRAS", 1, 0, 10)),
+            exercicios_frente=int(_num("EDDYDATA_EXERCICIOS_FRENTE", 1, 0, 10)),
             carregar_almox=_ligado("EDDYDATA_CARREGAR_ALMOX"),
         )

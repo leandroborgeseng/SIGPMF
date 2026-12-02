@@ -23,8 +23,12 @@ SEGMENTOS_PROIBIDOS = (
 
 # Grafia conferida no 500 de produção (01/12): fichas pedem underscore;
 # empenho e contrato pedem ponto. Não inverter.
+# departamentos e setores: GET de 02/12 sem filtro devolve 500 citando orgao.id.
+# O laço é o mesmo de contratos: um par por órgão descoberto.
 ESCOPO_OBRIGATORIO = {
     "unidades": ("ppa.id",),
+    "departamentos": ("orgao.id",),
+    "setores": ("orgao.id",),
     "empenhos": ("orgao.id", "exercicio.id"),
     "liquidacoes": ("orgao.id", "exercicio.id"),
     "pagamentos": ("orgao.id", "exercicio.id"),

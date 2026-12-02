@@ -273,13 +273,16 @@ def id_do_ano(mapa: dict[int, int | None], ano: int) -> int | None:
     return achados[0] if achados else None
 
 
-def exercicios_no_intervalo(mapa: dict[int, int | None], hoje: date, atras: int) -> list[int]:
-    """Ids cujo ano cai no intervalo. O id não é calculado a partir do ano.
+def exercicios_no_intervalo(mapa: dict[int, int | None], hoje: date, atras: int,
+                            frente: int = 1) -> list[int]:
+    """Ids cujo ano cai entre o ano atual menos `atras` e mais `frente`.
 
-    Depois de 2023 o id deixa de acompanhar o ano (2026=97, 2027=102). Sem ano
-    conhecido, devolve os ids como a API mandou, sem inventar.
+    O id não é calculado a partir do ano. Depois de 2023 o id deixa de
+    acompanhar o ano (2026=97, 2027=102). Sem ano conhecido, devolve os ids
+    como a API mandou, sem inventar. O padrão é um ano para trás e um para frente.
     """
-    lo, hi = hoje.year - max(0, atras), hoje.year
+    lo = hoje.year - max(0, int(atras))
+    hi = hoje.year + max(0, int(frente))
     com_ano = [(i, a) for i, a in mapa.items() if a is not None]
     if com_ano:
         return sorted(i for i, a in com_ano if lo <= a <= hi)

@@ -20,19 +20,20 @@ from app.connectors.eddydata.cliente import (
     checa_operacao,
     checa_query,
 )
-from app.connectors.eddydata.conector import EddydataConnector
+from app.connectors.eddydata.conector import _FILHOS, EddydataConnector
 from app.connectors.eddydata.config import ConfigEddydata
 from app.connectors.eddydata.prata import (
     avisos_esquema,
     empenho_liquido,
     estado_pagina,
+    exercicios_no_intervalo,
     id_do_ano,
     mascara_cpf,
     projeta,
     reserva_liquida,
     vincula_reserva,
 )
-from app.connectors.eddydata.recursos import RELATIONS
+from app.connectors.eddydata.recursos import ESCOPO_OBRIGATORIO, RECURSOS_PERMITIDOS, RELATIONS
 from app.models.camadas import Cidadao, RegistroBronze
 from app.models.controle import Agendamento, Execucao
 from app.models.eddydata import (
@@ -802,6 +803,170 @@ def test_prata_grava_anulacao_e_reserva(db):
         [{"id": contrato.id_origem, "processo": contrato.processo, "licitacao_id": contrato.licitacao_id}],
     )
     assert [c["id"] for c in ligados] == ["30"]
+
+
+# Filtro visto em 500 ou em GET que cita a condição. O catálogo falha se a regra sumir.
+_ESCOPO_CONHECIDO = {
+    "unidades": ("ppa.id",),
+    "departamentos": ("orgao.id",),
+    "setores": ("orgao.id",),
+    "empenhos": ("orgao.id", "exercicio.id"),
+    "contratos": ("orgao.id",),
+    "fichas-despesa": ("orgao_id", "exercicio_id"),
+}
+# Regra atual sem texto de 500 no repositório. Permanece; o GET ainda confirma.
+_ESCOPO_MANTIDO = {
+    "liquidacoes": ("orgao.id", "exercicio.id"),
+    "pagamentos": ("orgao.id", "exercicio.id"),
+    "reservas-dotacao": ("orgao.id", "exercicio.id"),
+}
+
+
+def _conector_mudo(cfg):
+    def estourou(_request):
+        raise AssertionError("rede")
+
+    return EddydataConnector(cfg, transporte=httpx.MockTransport(estourou), hoje=date(2026, 12, 2))
+
+
+def test_catalogo_com_escopo_conhecido_nao_sai_sem_filtro():
+    """Percorre o catálogo. Recurso que exige escopo tem regra e não devolve chamada vazia."""
+    assert set(_ESCOPO_CONHECIDO) <= RECURSOS_PERMITIDOS
+    assert set(_ESCOPO_MANTIDO) <= RECURSOS_PERMITIDOS
+    for recurso in sorted(RECURSOS_PERMITIDOS):
+        if recurso in _ESCOPO_CONHECIDO:
+            assert ESCOPO_OBRIGATORIO.get(recurso) == _ESCOPO_CONHECIDO[recurso], recurso
+        elif recurso in _ESCOPO_MANTIDO:
+            assert ESCOPO_OBRIGATORIO.get(recurso) == _ESCOPO_MANTIDO[recurso], recurso
+    cfg = ConfigEddydata(
+        base_url="https://eddy.example", subdominio="cidade", token="t", base_url_homolog=None,
+        subdominio_homolog=None, usar_homolog=False, cidade="1", timeout_s=5, tentativas=0,
+        req_por_s=20, limite_pagina=200, assinatura="nenhuma", exercicios_atras=1, carregar_almox=False,
+    )
+    con = _conector_mudo(cfg)
+    cheio = type("S", (), {"ppas": [7701], "orgaos": [88011, 88012], "exercicios": [77025, 77026, 77027]})()
+    vazio = type("S", (), {"ppas": [], "orgaos": [], "exercicios": []})()
+    for recurso, obr in ESCOPO_OBRIGATORIO.items():
+        assert recurso in RECURSOS_PERMITIDOS
+        pares = con._escopos(cheio, recurso)
+        assert pares and all(p and all(k in p and p[k] for k in obr) for p in pares)
+        with pytest.raises(ErroConfiguracao, match="Condições obrigatórias") as exc:
+            con._escopos(vazio, recurso)
+        assert exc.value.filtros == ", ".join(obr)
+    for recurso, (_pai, chave) in _FILHOS.items():
+        assert recurso in RECURSOS_PERMITIDOS and chave
+        con._coletar_ids = lambda _conn, _recurso: []
+        assert con._escopos(cheio, recurso) == []
+        con._coletar_ids = lambda _conn, _recurso: ["88011"]
+        assert con._escopos(cheio, recurso) == [{chave: "88011"}]
+
+
+def test_departamentos_e_setores_filtram_por_orgao(monkeypatch):
+    token = _jwt({"id": 0, "iat": 1, "chave": _chave()})
+    chamadas = []
+
+    def handler(request: httpx.Request):
+        path, q = request.url.path, dict(request.url.params)
+        chamadas.append((path, q))
+        if "planos-plurianuais" in path:
+            return httpx.Response(200, json=_pagina([{
+                "id": 7701, "nome": "ZZTESTE PPA",
+                "orgaos": [{"id": 88011, "nome": "ZZTESTE A"}, {"id": 88012, "nome": "ZZTESTE B"}],
+            }]))
+        if "/departamentos/" in path:
+            return httpx.Response(200, json=_pagina(
+                [{"id": 501, "codigo": "ZZ", "nome": "ZZTESTE", "unidade": {"id": 9}}]))
+        if "/setores/" in path:
+            return httpx.Response(200, json=_pagina(
+                [{"id": 601, "codigo": "ZZ", "nome": "ZZTESTE", "departamento": {"id": 501}}]))
+        return httpx.Response(200, json=_pagina([]))
+
+    con = _conector(monkeypatch, token, handler, hoje=date(2026, 12, 2))
+    s = con.abrir()
+    try:
+        departamentos = con.ler_pagina(s, "departamentos", None, ("id",), None, 20)
+        setores = con.ler_pagina(s, "setores", None, ("id",), None, 20)
+    finally:
+        s.close()
+    assert departamentos and all(x["nome"] == "ZZTESTE" for x in departamentos)
+    assert setores and all(x["nome"] == "ZZTESTE" for x in setores)
+    deps = [q for p, q in chamadas if "/departamentos/" in p]
+    sets = [q for p, q in chamadas if "/setores/" in p]
+    assert {q["orgao.id"] for q in deps} == {"88011", "88012"}
+    assert {q["orgao.id"] for q in sets} == {"88011", "88012"}
+    assert all("exercicio.id" not in q and q.get("relations") == RELATIONS["departamentos"] for q in deps)
+    assert all("exercicio.id" not in q and q.get("relations") == RELATIONS["setores"] for q in sets)
+
+
+def test_sem_orgao_departamentos_e_setores_nao_saem_sem_filtro(monkeypatch):
+    token = _jwt({"id": 0, "iat": 1, "chave": _chave()})
+    chamadas = []
+
+    def handler(request: httpx.Request):
+        chamadas.append(request.url.path)
+        return httpx.Response(200, json=_pagina([]))
+
+    con = _conector(monkeypatch, token, handler, hoje=date(2026, 12, 2))
+    s = con.abrir()
+    try:
+        for tabela in ("departamentos", "setores"):
+            with pytest.raises(ErroConfiguracao, match=r"Condições obrigatórias não satisfeitas.*\(orgao\.id\)") as exc:
+                con.ler_pagina(s, tabela, None, ("id",), None, 5)
+            assert exc.value.filtros == "orgao.id"
+    finally:
+        s.close()
+    assert not any(re.search(r"/(departamentos|setores)/", p) for p in chamadas)
+
+
+def test_janela_padrao_inclui_ano_atual_mais_e_menos_um(monkeypatch):
+    """2027 entra com id fictício. O id de produção não é usado neste teste."""
+    monkeypatch.delenv("EDDYDATA_EXERCICIOS_ATRAS", raising=False)
+    monkeypatch.delenv("EDDYDATA_EXERCICIOS_FRENTE", raising=False)
+    token = _jwt({"id": 0, "iat": 1, "chave": _chave()})
+    hoje = date(2026, 12, 2)
+    mapa = {77024: 2024, 77025: 2025, 77026: 2026, 77027: 2027, 77028: 2028}
+    assert exercicios_no_intervalo(mapa, hoje, 1, 1) == [77025, 77026, 77027]
+    assert 102 not in mapa and 97 not in mapa
+    cfg = _cfg(monkeypatch, token)
+    assert cfg.exercicios_atras == 1 and cfg.exercicios_frente == 1
+    chamadas = []
+
+    def handler(request: httpx.Request):
+        path, q = request.url.path, dict(request.url.params)
+        chamadas.append((path, q))
+        if "planos-plurianuais" in path:
+            return httpx.Response(200, json=_pagina([{
+                "id": 7701, "nome": "ZZTESTE PPA",
+                "orgaos": [{"id": 88011, "nome": "ZZTESTE"}],
+                "exercicios": [{"id": i, "ano": a, "nome": "ZZTESTE"} for i, a in mapa.items()],
+            }]))
+        if "/empenhos/" in path:
+            return httpx.Response(200, json=_pagina(
+                [{"id": 1, "numero": "ZZTESTE", "valor_empenho": "1.00", "data_empenho": "2026-06-01"}]))
+        return httpx.Response(200, json=_pagina([]))
+
+    con = _conector(monkeypatch, token, handler, hoje=hoje)
+    s = con.abrir()
+    try:
+        linhas = con.ler_pagina(s, "empenhos", None, ("id",), None, 5)
+    finally:
+        s.close()
+    assert linhas and linhas[0]["numero"] == "ZZTESTE"
+    vistos = {q["exercicio.id"] for p, q in chamadas if "/empenhos/" in p}
+    assert vistos == {"77025", "77026", "77027"}
+    assert "77024" not in vistos and "77028" not in vistos
+    assert "102" not in vistos and "97" not in vistos
+
+    monkeypatch.setenv("EDDYDATA_EXERCICIOS_FRENTE", "0")
+    chamadas.clear()
+    con2 = _conector(monkeypatch, token, handler, hoje=hoje)
+    s2 = con2.abrir()
+    try:
+        con2.ler_pagina(s2, "empenhos", None, ("id",), None, 5)
+    finally:
+        s2.close()
+    sem_frente = {q["exercicio.id"] for p, q in chamadas if "/empenhos/" in p}
+    assert sem_frente == {"77025", "77026"}
 
 
 def test_painel_soma_anulacao_do_empenho(db):
