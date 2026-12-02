@@ -12,6 +12,7 @@ from app.api.schemas import (
     AgendaIn,
     CargaIn,
     ConfirmaObitoIn,
+    EmpresaVinculoIn,
     ExecutarBaseIn,
     InterromperIn,
     LoginIn,
@@ -987,6 +988,33 @@ def genealogia_do_cidadao(cid: str, req: Request, u: Usuario = Depends(usuario_a
     audita(db, u.email, "consulta_genealogia", f"cidadao:{cid}",
            {"ascendentes": len(r["ascendentes"]), "descendentes": len(r["descendentes"])}, _ip(req))
     return r
+
+
+def _resposta_empresa(cid: str, ativo: bool, cnpj: str) -> dict:
+    """Documento mascarado. O CNPJ completo fica só na auditoria, não na resposta nem em log."""
+    return {"cidadao_id": cid, "ativo": ativo, "documento": mascara_documento(cnpj)}
+
+
+@api.post("/gold/cidadaos/{cid}/empresa")
+def confirmar_empresa_cidadao(cid: str, dados: EmpresaVinculoIn, req: Request,
+                              u: Usuario = Depends(ADMIN), db: Session = Depends(get_db)):
+    """Admin confirma a ligação do cidadão à empresa. Grava auditoria e chama liga_cidadao_empresa."""
+    from app.silver.confirmacao_empresa import confirmar
+    _lig, documento = confirmar(db, cidadao_id=cid, cnpj=dados.cnpj)
+    audita(db, u.email, "liga_cidadao_empresa", f"cidadao:{cid}",
+           {"cnpj": documento, "motivo": dados.motivo.strip()}, _ip(req))
+    return _resposta_empresa(cid, True, documento)
+
+
+@api.delete("/gold/cidadaos/{cid}/empresa")
+def desfazer_empresa_cidadao(cid: str, dados: EmpresaVinculoIn, req: Request,
+                             u: Usuario = Depends(ADMIN), db: Session = Depends(get_db)):
+    """Admin desfaz a ligação. A linha do vínculo fica inativa e a auditoria anterior permanece."""
+    from app.silver.confirmacao_empresa import desfazer
+    _lig, documento = desfazer(db, cidadao_id=cid, cnpj=dados.cnpj, usuario=u.email, motivo=dados.motivo)
+    audita(db, u.email, "desfaz_cidadao_empresa", f"cidadao:{cid}",
+           {"cnpj": documento, "motivo": dados.motivo.strip()}, _ip(req))
+    return _resposta_empresa(cid, False, documento)
 
 
 def _empresa_sil(e, *, revela: bool) -> dict:

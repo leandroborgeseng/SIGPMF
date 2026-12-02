@@ -495,6 +495,7 @@ NAO_PESSOAIS = {("GET", "/api/gold/ficha/fontes"),   # operação, catálogo, ag
     ("POST", "/api/educacao/conector/{modo}"), ("GET", "/api/health"), ("POST", "/api/auth/login"),
     ("GET", "/api/sei/status"), ("POST", "/api/sei/amostra"), ("POST", "/api/sei/incremental"),
     ("POST", "/api/contagens/executar"), ("GET", "/api/contagens/ultima"),  # PR-07: só agregados
+    ("POST", "/api/gold/cidadaos/{cid}/empresa"), ("DELETE", "/api/gold/cidadaos/{cid}/empresa"),
 } | {("POST", "/api/ti/acesso-secretaria" + r) for r in (
     "/secretarias", "/referencia/listar", "/referencia/secretaria", "/referencia/dominio", "/usuarios/buscar", "/vinculos/listar",
     "/vinculos/adicionar", "/vinculos/editar", "/vinculos/remover", "/vinculos/historico", "/vinculos/remover-prefeito",

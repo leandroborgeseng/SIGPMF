@@ -32,6 +32,11 @@ class CidadaoEmpresa(Base):
     tabela: Mapped[str] = mapped_column(String(200))
     chave_hash: Mapped[str] = mapped_column(String(64))
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # 0057: desfazer é flag. A linha e a auditoria não são apagadas.
+    ativo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    removido_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    removido_por: Mapped[str | None] = mapped_column(String(200))
+    motivo_remocao: Mapped[str | None] = mapped_column(Text)
 
 
 class ProcedenciaValor(Base):

@@ -481,9 +481,10 @@ def test_agenda_desligada_e_revisao_0056(db):
 
     from tests.conftest import alembic_cfg
     script = ScriptDirectory.from_config(alembic_cfg())
-    assert script.get_heads() == ["0056"]
+    assert script.get_heads() == ["0057"]
     rev = script.get_revision("0056")
     assert rev.down_revision == "0055"
+    assert script.get_revision("0057").down_revision == "0056"
     assert script.get_revision("0055").down_revision == "0054"
     for nome in ("0055_eddydata.py", "0056_eddydata_ajuste.py"):
         texto = (BACKEND / "alembic/versions" / nome).read_text(encoding="utf-8").lower()
