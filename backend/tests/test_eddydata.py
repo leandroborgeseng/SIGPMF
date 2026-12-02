@@ -969,6 +969,62 @@ def test_janela_padrao_inclui_ano_atual_mais_e_menos_um(monkeypatch):
     assert sem_frente == {"77025", "77026"}
 
 
+def _base_descoberta():
+    """PPA, órgãos e exercícios fictícios. Nenhum id de produção."""
+    return {
+        "id": 7701, "nome": "ZZTESTE PPA",
+        "orgaos": [{"id": 88011, "nome": "ZZTESTE A"}, {"id": 88012, "nome": "ZZTESTE B"}],
+        "exercicios": [
+            {"id": 77025, "ano": 2025, "nome": "ZZTESTE"},
+            {"id": 77026, "ano": 2026, "nome": "ZZTESTE"},
+        ],
+    }
+
+
+def _params_do_recurso(monkeypatch, recurso, *, ppas=None, periodos=None, hoje=date(2026, 12, 2)):
+    token = _jwt({"id": 0, "iat": 1, "chave": _chave()})
+    chamadas = []
+
+    def handler(request: httpx.Request):
+        path, q = request.url.path, dict(request.url.params)
+        chamadas.append((path, q))
+        if "planos-plurianuais" in path:
+            return httpx.Response(200, json=_pagina(ppas if ppas is not None else [_base_descoberta()]))
+        if "ppa-periodos" in path:
+            return httpx.Response(200, json=_pagina(periodos or []))
+        if f"/{recurso}/" in path:
+            return httpx.Response(200, json=_pagina(
+                [{"id": 1, "codigo": "ZZ", "nome": "ZZTESTE", "descricao": "ZZTESTE"}]))
+        return httpx.Response(200, json=_pagina([]))
+
+    con = _conector(monkeypatch, token, handler, hoje=hoje)
+    s = con.abrir()
+    try:
+        linhas = con.ler_pagina(s, recurso, None, ("id",), None, 20)
+    finally:
+        s.close()
+    queries = [q for p, q in chamadas if f"/{recurso}/" in p]
+    return linhas, queries
+
+
+def test_programas_filtram_por_ppa(monkeypatch):
+    linhas, queries = _params_do_recurso(
+        monkeypatch, "programas",
+        periodos=[{"id": 7702, "anoInicial": 2026, "anoFinal": 2029, "nome": "ZZTESTE"}],
+    )
+    assert linhas and all(x["nome"] == "ZZTESTE" for x in linhas)
+    assert queries == [{"ppa.id": "7701"}, {"ppa.id": "7702"}]
+
+
+def test_acoes_filtram_por_ppa(monkeypatch):
+    linhas, queries = _params_do_recurso(
+        monkeypatch, "acoes",
+        periodos=[{"id": 7702, "anoInicial": 2026, "anoFinal": 2029, "nome": "ZZTESTE"}],
+    )
+    assert linhas and all(x["nome"] == "ZZTESTE" for x in linhas)
+    assert queries == [{"ppa.id": "7701"}, {"ppa.id": "7702"}]
+
+
 def test_painel_soma_anulacao_do_empenho(db):
     db.add(EddyUnidade(id_origem="3", ambiente="cidade", nome="ZZTESTE", codigo="01"))
     db.add(EddyEmpenho(id_origem="1", ambiente="cidade", numero="900", valor=Decimal("7828.70"),

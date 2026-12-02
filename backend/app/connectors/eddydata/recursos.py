@@ -25,10 +25,14 @@ SEGMENTOS_PROIBIDOS = (
 # empenho e contrato pedem ponto. Não inverter.
 # departamentos e setores: GET de 02/12 sem filtro devolve 500 citando orgao.id.
 # O laço é o mesmo de contratos: um par por órgão descoberto.
+# programas e acoes: auditoria GET 02/12. O ppa.id sai dos planos e períodos
+# que a descoberta já lê. Não há id fixo.
 ESCOPO_OBRIGATORIO = {
     "unidades": ("ppa.id",),
     "departamentos": ("orgao.id",),
     "setores": ("orgao.id",),
+    "programas": ("ppa.id",),
+    "acoes": ("ppa.id",),
     "empenhos": ("orgao.id", "exercicio.id"),
     "liquidacoes": ("orgao.id", "exercicio.id"),
     "pagamentos": ("orgao.id", "exercicio.id"),
