@@ -8,7 +8,10 @@ from app.portal_cidadao.ficha import genealogia
 
 GERACAO = 90212
 
-PESSOAS = ("ego", "pai", "mae", "avo_p", "ava_p", "avo_m", "ava_m", "irmao", "irma", "filho", "filha", "ex")
+PESSOAS = (
+    "ego", "pai", "mae", "avo_p", "ava_p", "avo_m", "ava_m", "irmao", "irma",
+    "filho", "filha", "ex", "neto", "neta", "neto_sem",
+)
 NOMES = {
     "ego": "ZZTESTE EGO",
     "pai": "ZZTESTE PAI",
@@ -22,12 +25,16 @@ NOMES = {
     "filho": "ZZTESTE FILHO",
     "filha": "ZZTESTE FILHA",
     "ex": "ZZTESTE EX",
+    "neto": "ZZTESTE NETO",
+    "neta": "ZZTESTE NETA",
+    "neto_sem": "ZZTESTE NETO SEM SEXO",
 }
 # Código do cadastro: 1 = masculino, 2 = feminino.
 SEXO = {
     "ego": "1", "pai": "1", "mae": "2",
     "avo_p": "1", "ava_p": "2", "avo_m": "1", "ava_m": "2",
     "irmao": "1", "irma": "2", "filho": "1", "filha": "2", "ex": "2",
+    "neto": "1", "neta": "2",
 }
 ARESTAS = (
     ("ego", "pai", "pai"),
@@ -41,6 +48,9 @@ ARESTAS = (
     ("filho", "ego", "pai"),
     ("filha", "ego", "pai"),
     ("filho", "ex", "mãe"),
+    ("neto", "filho", "pai"),
+    ("neta", "filho", "pai"),
+    ("neto_sem", "filho", "pai"),
 )
 ESPERADO = {
     "ZZTESTE PAI": "pai",
@@ -54,6 +64,9 @@ ESPERADO = {
     "ZZTESTE FILHO": "filho",
     "ZZTESTE FILHA": "filha",
     "ZZTESTE EX": "cônjuge ou ex",
+    "ZZTESTE NETO": "neto",
+    "ZZTESTE NETA": "neta",
+    "ZZTESTE NETO SEM SEXO": "neto ou neta",
 }
 
 
@@ -94,7 +107,7 @@ def _arvore_em_memoria():
     foco = chave["ego"]
     arv = arvore_de(foco, indice, arestas)
     _acrescenta_colaterais(arv)
-    sexos = {chave[papel]: {"1": "M", "2": "F"}[SEXO[papel]] for papel in PESSOAS}
+    sexos = {chave[papel]: {"1": "M", "2": "F"}.get(SEXO.get(papel) or "") for papel in PESSOAS}
     nomes = {chave[papel]: NOMES[papel] for papel in PESSOAS}
     relacoes = atribuir_relacoes(foco, arv["ascendentes"], arv["descendentes"], arv["laterais"], sexos, nomes)
     cards = arv["ascendentes"] + arv["descendentes"] + arv["laterais"]
@@ -111,6 +124,9 @@ def test_familia_zzteste_rotula_cada_pessoa_em_memoria():
     assert niveis["ZZTESTE FILHO"] == 1
     assert niveis["ZZTESTE EX"] == 0
     assert niveis["ZZTESTE IRMAO"] == 0
+    assert niveis["ZZTESTE NETO"] == 2 and rotulos["ZZTESTE NETO"] == "neto"
+    assert niveis["ZZTESTE NETA"] == 2 and rotulos["ZZTESTE NETA"] == "neta"
+    assert niveis["ZZTESTE NETO SEM SEXO"] == 2 and rotulos["ZZTESTE NETO SEM SEXO"] == "neto ou neta"
 
 
 def test_familia_zzteste_rotula_cada_card(db):
@@ -119,8 +135,9 @@ def test_familia_zzteste_rotula_cada_card(db):
     try:
         for papel in PESSOAS:
             db.add(Cidadao(cidadao_id=_cid(papel), nome=NOMES[papel]))
-            db.add(DadoGold(cidadao_id=_cid(papel), dominio="identificacao", campo="sexo", valor=SEXO[papel],
-                            sistema="ZZTESTE", mais_recente=True))
+            if SEXO.get(papel):
+                db.add(DadoGold(cidadao_id=_cid(papel), dominio="identificacao", campo="sexo", valor=SEXO[papel],
+                                sistema="ZZTESTE", mais_recente=True))
         db.flush()
         db.execute(text("""
             INSERT INTO gold.genealogia_estado (id, geracao, populado_em)
