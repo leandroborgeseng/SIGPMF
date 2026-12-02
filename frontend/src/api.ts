@@ -23,7 +23,7 @@ function textoDetalhe(corpo: unknown): string | null {
 }
 
 const CHAVE = 'sigpmf_sessao'
-export type Sessao = { token: string; perfil: string; nome: string }
+export type Sessao = { token: string; perfil: string; nome: string; permissoes?: string[] }
 
 export function sessaoAtual(): Sessao | null {
   try {

@@ -2,6 +2,9 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api, ApiErro, dataBR } from '../api'
 import { useAuth } from '../auth'
+import { MotivoAcesso } from '../MotivoAcesso'
+import { podeVisualizarComo } from '../permissoes'
+import { gravarMotivoVisualizacao } from '../visualizarComo'
 import { Erro, ErrorBoundary, Esqueleto } from '../componentes'
 import ArvoreGenealogica from '../ArvoreGenealogica'
 import OrigemDado, { nomeFonte } from '../OrigemDado'
@@ -142,7 +145,7 @@ function FichaCidadao({ id, voltar }: { id: string; voltar: () => void }) {
   if (erro) return (
     <>
       <Erro texto={`Não foi possível carregar os dados deste cidadão (${motivo}). Tente de novo.`} onRetry={carregar} />
-      <button className="btn secundario" onClick={voltar}>Voltar à busca</button>
+      <BotoesFicha id={id} voltar={voltar} />
     </>
   )
   if (!f) return <Esqueleto texto="Carregando dados do cidadão…" />
@@ -173,7 +176,7 @@ function FichaCidadao({ id, voltar }: { id: string; voltar: () => void }) {
   ]
   return (
     <article className="ficha" aria-labelledby="t-ficha">
-      <button className="btn secundario ficha-voltar" onClick={voltar}>Voltar à busca</button>
+      <BotoesFicha id={id} voltar={voltar} />
       <header className="ficha-topo">
         <p className="ficha-kicker">Visão do cidadão · esta consulta fica registrada na auditoria</p>
         <h2 id="t-ficha">{f.nome || 'Nome não informado'}{falecido && <span className="selo neutro ficha-selo"><i aria-hidden="true" />Falecido{obito ? ` em ${dataBR(obito)}` : ''}</span>}</h2>
@@ -240,6 +243,45 @@ function FichaCidadao({ id, voltar }: { id: string; voltar: () => void }) {
 function idadeEmAnos(iso: string): number {
   const n = new Date(`${iso.slice(0, 10)}T00:00:00`), h = new Date()
   return h.getFullYear() - n.getFullYear() - (h.getMonth() < n.getMonth() || (h.getMonth() === n.getMonth() && h.getDate() < n.getDate()) ? 1 : 0)
+}
+
+function BotoesFicha({ id, voltar }: { id: string; voltar: () => void }) {
+  const { sessao } = useAuth()
+  const [aberto, setAberto] = useState(false)
+  return (
+    <>
+      <div className="ficha-acoes">
+        <button type="button" className="btn secundario ficha-voltar" onClick={voltar}>Voltar à busca</button>
+        {podeVisualizarComo(sessao?.permissoes) && (
+          <button type="button" className="btn secundario" onClick={() => setAberto(true)}>Ver no portal do cidadão</button>
+        )}
+      </div>
+      {aberto && <DialogoVerPortal id={id} fechar={() => setAberto(false)} />}
+    </>
+  )
+}
+
+function DialogoVerPortal({ id, fechar }: { id: string; fechar: () => void }) {
+  const tituloId = 't-ver-portal'
+  return (
+    <div className="veu-dialogo">
+      <div role="dialog" aria-modal="true" aria-labelledby={tituloId} className="dialogo">
+        <MotivoAcesso
+          area="portal do cidadão"
+          titulo="Por que você vai ver o portal desta pessoa?"
+          tituloId={tituloId}
+          descricao="O motivo é obrigatório e fica na auditoria, com o seu usuário, o cidadão e o horário. Nenhuma sessão do cidadão é aberta."
+          rotulo="Ver no portal"
+          aoConfirmar={(motivo) => {
+            gravarMotivoVisualizacao(id, motivo)
+            window.open(`/cidadao/visualizar/${encodeURIComponent(id)}`, '_blank')
+            fechar()
+          }}
+        />
+        <button type="button" className="btn secundario" onClick={fechar}>Cancelar</button>
+      </div>
+    </div>
+  )
 }
 
 function DialogoRevelar({ id, fechar, aoRevelar }: { id: string; fechar: () => void; aoRevelar: (cpf: string, s: number) => void }) {

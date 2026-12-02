@@ -21,6 +21,7 @@ from app.models.controle import Usuario
 from app.paineis.rotas import paineis
 from app.plano_governo.rotas import plano
 from app.portal_cidadao.rotas import portal
+from app.portal_cidadao.visualizar import resposta_se_escrita_bloqueada, visualizar
 
 log = logging.getLogger("sigpmf")
 
@@ -145,6 +146,11 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def privacidade_portal(req: Request, call_next):
+        bloqueio = resposta_se_escrita_bloqueada(req)
+        if bloqueio is not None:
+            bloqueio.headers["Referrer-Policy"] = "no-referrer"
+            bloqueio.headers["X-Content-Type-Options"] = "nosniff"
+            return bloqueio
         resposta = await call_next(req)
         if req.url.path.startswith("/api/portal/"):
             resposta.headers["Cache-Control"] = "no-store"
@@ -167,6 +173,7 @@ def create_app() -> FastAPI:
     app.include_router(paineis, prefix="/api")  # onda 0: shell de painéis (P01–P08, K01–K04)
     app.include_router(plano, prefix="/api")
     app.include_router(portal, prefix="/api")
+    app.include_router(visualizar, prefix="/api")
     app.include_router(chat, prefix="/api")  # chat de dados: agregados somente leitura
 
     return app

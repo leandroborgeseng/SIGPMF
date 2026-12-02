@@ -12,12 +12,13 @@ from app.core.audit import audita
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.security import ADMIN
-from app.identity.cpf import mascara, normaliza, valido
-from app.models.camadas import Cidadao, DadoGold, Identificador, Imovel, ImovelPossuidor, Lancamento
+from app.identity.cpf import normaliza, valido
+from app.models.camadas import Cidadao, Identificador, Lancamento
 from app.models.controle import Usuario
 from app.portal_cidadao import ficha as ficha_portal
 from app.portal_cidadao import servico as s
 from app.portal_cidadao.modelos import AcessoCidadao
+from app.portal_cidadao.visualizar import conta_publica, recusa_escrita_visualizacao
 
 portal = APIRouter(prefix="/portal", tags=["portal-cidadao"])
 
@@ -75,6 +76,19 @@ def protecao(req, token):
         raise HTTPException(403, "Atualize a página antes de continuar.")
 
 
+def cookie_seguro(req: Request) -> bool:
+    """Secure só quando a requisição já é HTTPS.
+
+    O processo sobe com ``uvicorn --proxy-headers``. Esse middleware copia
+    ``X-Forwarded-Proto`` para o scheme apenas se o peer direto está em
+    ``FORWARDED_ALLOW_IPS`` (padrão ``127.0.0.1,::1``). O resultado fica em
+    ``request.url.scheme``. Não lemos o cabeçalho aqui: depois do middleware o
+    host já é o do cliente final, e um ``X-Forwarded-Proto`` de origem qualquer
+    não pode ligar Secure (em HTTP o navegador descartaria ``franca_cidadao``).
+    """
+    return req.url.scheme == "https"
+
+
 @portal.get("/config")
 def config(response: Response):
     response.headers["Cache-Control"] = "no-store"
@@ -83,6 +97,7 @@ def config(response: Response):
 
 @portal.post("/identificar")
 def identificar(d: Identificar, req: Request, tarefas: BackgroundTasks, response: Response, db: Session = Depends(get_db)):
+    recusa_escrita_visualizacao(req)
     response.headers["Cache-Control"] = "no-store"
     s.limitar(db, req, d.cpf)
     if not pronto():
@@ -102,6 +117,7 @@ def identificar(d: Identificar, req: Request, tarefas: BackgroundTasks, response
 def acesso_teste(d: Identificar, req: Request, response: Response,
                  administrador: Usuario = Depends(ADMIN), db: Session = Depends(get_db)):
     """Acesso de homologação autorizado pelo admin já autenticado, sem dispensar cadastro conferido."""
+    recusa_escrita_visualizacao(req)
     s.limitar(db, req, d.cpf)
     cid, _ = s.conferir(db, d.cpf, d.nascimento, d.nome_mae, exigir_contato=False)
     if not cid:
@@ -111,7 +127,7 @@ def acesso_teste(d: Identificar, req: Request, response: Response,
            {"autorizacao": "administrador_sigpmf", "sem_codigo": True},
            req.client.host if req.client else None, commit=False)
     db.commit()
-    response.set_cookie(s.COOKIE, token, max_age=900, httponly=True, secure=get_settings().app_env == "prod",
+    response.set_cookie(s.COOKIE, token, max_age=900, httponly=True, secure=cookie_seguro(req),
                         samesite="strict", path="/api/portal")
     response.headers["Cache-Control"] = "no-store"
     return {"autenticado": True, "modo_teste": True, "csrf": s.resumo_hash("csrf", token)}
@@ -119,6 +135,7 @@ def acesso_teste(d: Identificar, req: Request, response: Response,
 
 @portal.post("/confirmar")
 def confirmar(d: Confirmar, req: Request, response: Response, db: Session = Depends(get_db)):
+    recusa_escrita_visualizacao(req)
     s.limitar(db, req)
     r = db.scalar(select(AcessoCidadao).where(AcessoCidadao.chave == s.resumo_hash("desafio", d.desafio)).with_for_update())
     if not r or r.tipo != "desafio" or s.utc(r.expira_em) <= s.agora() or r.tentativas >= 5:
@@ -133,18 +150,19 @@ def confirmar(d: Confirmar, req: Request, response: Response, db: Session = Depe
     token = s.criar_sessao(db, cid)
     audita(db, "portal", "portal_acesso", f"cidadao:{cid}", {}, req.client.host if req.client else None, commit=False)
     db.commit()
-    response.set_cookie(s.COOKIE, token, max_age=900, httponly=True, secure=get_settings().app_env == "prod", samesite="strict", path="/api/portal")
+    response.set_cookie(s.COOKIE, token, max_age=900, httponly=True, secure=cookie_seguro(req), samesite="strict", path="/api/portal")
     response.headers["Cache-Control"] = "no-store"
     return {"autenticado": True, "csrf": s.resumo_hash("csrf", token)}
 
 
 @portal.post("/sair")
 def sair(req: Request, response: Response, db: Session = Depends(get_db)):
+    recusa_escrita_visualizacao(req)
     r = s.sessao(db, req)
     protecao(req, req.cookies[s.COOKIE])
     db.delete(r)
     db.commit()
-    response.delete_cookie(s.COOKIE, path="/api/portal")
+    response.delete_cookie(s.COOKIE, path="/api/portal", secure=cookie_seguro(req))
     return {"ok": True}
 
 
@@ -154,28 +172,10 @@ def meus_dados(req: Request, response: Response, db: Session = Depends(get_db)):
     c = db.get(Cidadao, r.cidadao_id)
     if not c or c.falecido:
         raise HTTPException(401, "Não foi possível abrir o cadastro. Procure o atendimento municipal.")
-    cpf = db.scalar(select(Identificador.valor).where(Identificador.cidadao_id == c.cidadao_id, Identificador.tipo == "cpf"))
-    dados = list(db.scalars(select(DadoGold).where(DadoGold.cidadao_id == c.cidadao_id,
-                         DadoGold.mais_recente.is_(True), DadoGold.campo.in_(["endereco", "email", "telefone"])) ))
-    posses = list(db.scalars(select(ImovelPossuidor).where(ImovelPossuidor.cidadao_id == c.cidadao_id, ImovelPossuidor.ativo.is_(True))))
-    imoveis = list(db.scalars(select(Imovel).where(Imovel.codi.in_([p.codi for p in posses])))) if posses else []
-    lancs = list(db.scalars(select(Lancamento).where(Lancamento.cidadao_id == c.cidadao_id)
-                           .order_by(Lancamento.vencimento.desc().nulls_last()).limit(300)))
-    hoje = date.today()
-    f = lambda v: None if v is None else float(v)  # noqa: E731
-    abertos = [x for x in lancs if not x.pago]
-    vencidos = [x for x in abertos if x.vencimento and x.vencimento < hoje]
     audita(db, "portal", "portal_consulta_propria", f"cidadao:{c.cidadao_id}", {}, req.client.host if req.client else None)
     response.headers["Cache-Control"] = "no-store"
-    return {"modo_teste": r.tipo == "sessao_teste", "nome": c.nome, "cpf": mascara(cpf), "nascimento": c.data_nascimento, "atualizado_em": c.atualizado_em,
-            "cadastro": [{"campo": d.campo, "valor": d.valor, "fonte": d.sistema, "atualizado_em": d.fonte_atualizado_em} for d in dados],
-            "imoveis": [{"id": i.codi, "inscricao": i.inscricao, "descricao": i.complemento or "Imóvel cadastrado"} for i in imoveis],
-            "lancamentos": [{"id": str(x.id), "tributo": x.tributo or "Tributo municipal", "exercicio": x.exercicio,
-                "parcela": x.parcela, "imovel": x.codi, "vencimento": x.vencimento, "valor": f(x.valor),
-                "situacao": "pago" if x.pago else "vencido" if x.vencimento and x.vencimento < hoje else "a_vencer"} for x in lancs],
-            "totais": {"em_aberto": sum(f(x.valor) or 0 for x in abertos), "vencido": sum(f(x.valor) or 0 for x in vencidos)},
-            "lista_limitada": len(lancs) == 300, "csrf": s.resumo_hash("csrf", req.cookies[s.COOKIE]), "expira_em": r.expira_em,
-            "aviso_valores": "Valores da última base importada. Juros, descontos e situação atual devem ser confirmados na emissão da guia oficial."}
+    return conta_publica(db, c, modo_teste=r.tipo == "sessao_teste",
+                         csrf=s.resumo_hash("csrf", req.cookies[s.COOKIE]), expira_em=r.expira_em)
 
 
 def _cidadao_da_sessao(req: Request, db: Session):
@@ -286,6 +286,7 @@ def acordos(req: Request, response: Response, db: Session = Depends(get_db)):
 
 @portal.post("/guias")
 def guias(d: Guia, req: Request, response: Response, db: Session = Depends(get_db)):
+    recusa_escrita_visualizacao(req)
     r = s.sessao(db, req)
     protecao(req, req.cookies[s.COOKIE])
     s.limitar(db, req)

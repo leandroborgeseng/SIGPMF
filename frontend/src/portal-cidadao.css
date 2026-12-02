@@ -1003,3 +1003,48 @@
     box-shadow: var(--sh-md);
   }
 }
+
+/* U-VIS-2 (PR 109): faixa da visualização do servidor, reescrita com tokens PMF (sem hex).
+   O 109 trazia um recorte em 375 px; a regra sticky e o corpo de 14/15px já valem no bloco de 600px (U-SDS-7). */
+.pc-vis-faixa {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--brand-soft);
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
+}
+.pc-vis-faixa .pc-vis-status {
+  margin: 0;
+  flex: 1 1 220px;
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  color: var(--ink);
+}
+.pc-vis-faixa button,
+.pc-vis-acoes button { min-height: var(--alvo-min, 44px); }
+.pc-vis-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-4);
+}
+.pc-vis-acoes button {
+  font: inherit;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-2);
+}
+.pc-portal.pc-vis button:disabled { cursor: not-allowed; }
+@media (max-width: 600px) {
+  .pc-vis-faixa { display: flex; position: sticky; top: 0; }
+  .pc-vis-faixa .pc-vis-status { font-size: var(--fs-body); line-height: var(--lh-body); }
+}
