@@ -10,7 +10,13 @@ from app.genealogia.confianca import CRITERIO_FRACO
 from app.genealogia.indice import Indice
 from app.genealogia.leitura import ArvoreIndisponivel, Vizinhanca, carregar, eh_timeout
 from app.genealogia.provedores import REGISTRO, Aresta
-from app.genealogia.rotulos import atribuir_relacoes, sexo_codigo
+from app.genealogia.rotulos import (
+    LIMITE_FILHOS_HOMONIMO,
+    atribuir_relacoes,
+    classe_mae_ou_pai,
+    genitores_fracos,
+    sexo_codigo,
+)
 from app.identity.cpf import mascara
 from app.models.camadas import (
     Cidadao,
@@ -70,7 +76,17 @@ def _desce(chave: str, arestas: list[Aresta]) -> list[tuple[str, Aresta]]:
     return out
 
 
-def _anda(foco: str, arestas: list[Aresta], vizinhos, niveis: int) -> list[tuple[int, str, str | None, list[Aresta]]]:
+def _limitar_filhos(pares: list[tuple[str, list[Aresta]]], atual: str, hubs: dict[str, int]) -> list[tuple[str, list[Aresta]]]:
+    """Corta a exibição quando o nó tem filhos demais. Não apaga aresta."""
+    if len(pares) < LIMITE_FILHOS_HOMONIMO:
+        return pares
+    pares = sorted(pares, key=lambda item: (-max((a.confianca for a in item[1]), default=0.0), item[0]))
+    hubs[atual] = len(pares) - LIMITE_FILHOS_HOMONIMO
+    return pares[:LIMITE_FILHOS_HOMONIMO]
+
+
+def _anda(foco: str, arestas: list[Aresta], vizinhos, niveis: int, *, cortar_filhos: bool = False,
+          hubs: dict[str, int] | None = None) -> list[tuple[int, str, str | None, list[Aresta]]]:
     """BFS. O nó visitado não volta (corta ciclo). Cada pessoa aparece uma vez."""
     vistos = {foco}
     fila: list[tuple[str, int, str | None]] = [(foco, 0, None)]
@@ -82,7 +98,10 @@ def _anda(foco: str, arestas: list[Aresta], vizinhos, niveis: int) -> list[tuple
         por_prox: dict[str, list[Aresta]] = {}
         for prox, aresta in vizinhos(atual, arestas):
             por_prox.setdefault(prox, []).append(aresta)
-        for prox, hops in por_prox.items():
+        pares = list(por_prox.items())
+        if cortar_filhos:
+            pares = _limitar_filhos(pares, atual, hubs if hubs is not None else {})
+        for prox, hops in pares:
             if prox in vistos:
                 continue
             vistos.add(prox)
@@ -95,12 +114,14 @@ def arvore_de(foco: str, indice: Indice, arestas: list[Aresta], niveis: int = NI
     """Árvore em memória (sem banco). `foco` é a chave já unificada."""
     foco = indice.find(foco)
     arestas = _filtra(indice, arestas)
+    hubs: dict[str, int] = {}
     return {
         "foco": foco,
         "ascendentes": _anda(foco, arestas, _sobe, niveis),
-        "descendentes": _anda(foco, arestas, _desce, niveis),
+        "descendentes": _anda(foco, arestas, _desce, niveis, cortar_filhos=True, hubs=hubs),
         "laterais": _laterais(foco, arestas),
         "arestas": arestas,
+        "hubs": hubs,
     }
 
 
@@ -207,10 +228,11 @@ def _acrescenta_colaterais(arv: dict) -> None:
     vistos = {foco}
     for _nivel, chave, _via, _hops in arv["ascendentes"] + arv["descendentes"] + arv["laterais"]:
         vistos.add(chave)
+    hubs = arv.setdefault("hubs", {})
     pais = [chave for nivel, chave, _via, _hops in arv["ascendentes"] if nivel == 1]
     filhos = [chave for nivel, chave, _via, _hops in arv["descendentes"] if nivel == 1]
     for pai in pais:
-        for prox, hops in _agrupa(_desce(pai, arestas)):
+        for prox, hops in _limitar_filhos(_agrupa(_desce(pai, arestas)), pai, hubs):
             if prox in vistos:
                 continue
             vistos.add(prox)
@@ -245,15 +267,50 @@ def _sexos(db: Session, indice: Indice, chaves: list[str]) -> dict[str, str | No
     return saida
 
 
-def _lado(indice, itens, indicadores, nomes, relacoes=None) -> list[dict]:
+def _lado(indice, itens, indicadores, nomes, relacoes=None, hubs=None) -> list[dict]:
     saida = []
     relacoes = relacoes or {}
+    hubs = hubs or {}
     for nivel, chave, via, hops in itens:
-        saida.append({"nivel": nivel, "via": nomes.get(via) if via else None,
-                      "relacao": relacoes.get(chave) or "parente",
-                      "pessoa": _pessoa(indice, chave, indicadores),
-                      "arestas": [_aresta_api(a) for a in hops]})
+        card = {"nivel": nivel, "via": nomes.get(via) if via else None,
+                "relacao": relacoes.get(chave) or "parente",
+                "pessoa": _pessoa(indice, chave, indicadores),
+                "arestas": [_aresta_api(a) for a in hops],
+                "suspeito_homonimo": chave in hubs}
+        if chave in hubs:
+            card["filhos_ocultos"] = hubs[chave]
+        saida.append(card)
     return saida
+
+
+def _marcar_genitores_duplicados(cards: list[dict]) -> None:
+    """Nível 1: mais de uma mãe, ou mais de um pai, fica só a de maior confiança.
+
+    As outras continuam no card, com relação possível e as marcas fraca/possível.
+    Nenhuma aresta é apagada.
+    """
+    candidatos: list[tuple[str, str, float]] = []
+    por_pessoa: dict[str, dict] = {}
+    for card in cards:
+        if card.get("nivel") != 1:
+            continue
+        classes = {classe_mae_ou_pai(a.get("parentesco")) for a in card.get("arestas") or []}
+        classes.discard(None)
+        if classes != {"mae"} and classes != {"pai"}:
+            continue
+        classe = classes.pop()
+        pessoa = (card.get("pessoa") or {}).get("cidadao_id") or card.get("relacao")
+        nota = max((float(a.get("confianca") or 0) for a in card["arestas"]), default=0.0)
+        candidatos.append((str(pessoa), classe, nota))
+        por_pessoa[str(pessoa)] = card
+    for pessoa, rotulo_fraco in genitores_fracos(candidatos).items():
+        card = por_pessoa.get(pessoa)
+        if card is None:
+            continue
+        card["relacao"] = rotulo_fraco
+        card["possivel"] = True
+        card["fraca"] = True
+        card["marca"] = "possivel"
 
 
 def _indice_da_vizinhanca(db: Session, cidadao_id: str, viz: Vizinhanca) -> tuple[Indice, list[Aresta]]:
@@ -302,9 +359,20 @@ def montar(db: Session, cidadao_id: str) -> dict:
         raise
     nomes = {c: indice.no(c).nome for c in chaves}
     relacoes = atribuir_relacoes(arv["foco"], arv["ascendentes"], arv["descendentes"], arv["laterais"], sexos, nomes)
-    return {"foco": _pessoa(indice, arv["foco"], ind),
-            "ascendentes": _lado(indice, arv["ascendentes"], ind, nomes, relacoes),
-            "descendentes": _lado(indice, arv["descendentes"], ind, nomes, relacoes),
-            "laterais": _lado(indice, arv["laterais"], ind, nomes, relacoes),
+    hubs = arv.get("hubs") or {}
+    ascendentes = _lado(indice, arv["ascendentes"], ind, nomes, relacoes, hubs)
+    _marcar_genitores_duplicados(ascendentes)
+    descendentes = _lado(indice, arv["descendentes"], ind, nomes, relacoes, hubs)
+    laterais = _lado(indice, arv["laterais"], ind, nomes, relacoes, hubs)
+    foco_pessoa = _pessoa(indice, arv["foco"], ind)
+    foco_pessoa["suspeito_homonimo"] = arv["foco"] in hubs
+    if arv["foco"] in hubs:
+        foco_pessoa["filhos_ocultos"] = hubs[arv["foco"]]
+    return {"foco": foco_pessoa,
+            "ascendentes": ascendentes,
+            "descendentes": descendentes,
+            "laterais": laterais,
             "provedores": provedores, "criterio_vinculo_fraco": CRITERIO_FRACO,
-            "isento_k_anonimato": True}
+            "isento_k_anonimato": True,
+            "suspeito_homonimo": arv["foco"] in hubs,
+            "filhos_ocultos": hubs.get(arv["foco"], 0)}

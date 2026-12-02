@@ -125,6 +125,29 @@ describe('árvore na ficha', () => {
     expect(await within(erro).findByRole('alert')).toHaveTextContent('Não foi possível carregar a árvore genealógica.')
   })
 
+  it('mostra possível e suspeito de homônimo quando a árvore marca', async () => {
+    const marcada = {
+      ...arvore,
+      suspeito_homonimo: true,
+      filhos_ocultos: 5,
+      foco: { ...arvore.foco, suspeito_homonimo: true, filhos_ocultos: 5 },
+      ascendentes: [
+        { ...arvore.ascendentes[1], relacao: 'possível mãe', possivel: true, fraca: true, marca: 'possivel' },
+      ],
+      descendentes: [
+        { ...arvore.descendentes[0], suspeito_homonimo: true, filhos_ocultos: 7 },
+      ],
+    }
+    responde(marcada)
+    render(<MemoryRouter initialEntries={['/simulador?cid=ego']}><AuthProvider><Simulador /></AuthProvider></MemoryRouter>)
+    const arv = await screen.findByTestId('arvore-genealogica')
+    await userEvent.click(within(arv).getByRole('button', { name: 'Mostrar árvore genealógica' }))
+    expect(await within(arv).findByText('possível mãe')).toBeVisible()
+    expect(within(arv).getByText('possível')).toBeVisible()
+    expect(within(arv).getByText(/suspeito de homônimo · 7 filhos fora da árvore/)).toBeVisible()
+    expect(within(arv).getByRole('status')).toHaveTextContent(/muitos filhos/)
+  })
+
   it('mostra carregando enquanto a árvore não volta', async () => {
     let soltar: (r: Response) => void = () => {}
     vi.stubGlobal('fetch', vi.fn((u: string) => {

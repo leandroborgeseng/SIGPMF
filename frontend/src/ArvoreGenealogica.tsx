@@ -6,16 +6,23 @@ type Indicador = { tem: boolean; fontes: string[]; ficha: string | null }
 type PessoaNo = {
   nome: string | null; cpf: string | null; cidadao_id: string | null; nascimento: string | null
   indicadores: { imovel: Indicador; tumulo: Indicador; empresa: Indicador }
+  suspeito_homonimo?: boolean
+  filhos_ocultos?: number
 }
 type Aresta = {
   base: string; forca: string; parentesco: string; confianca: number; criterio: string
   fonte_atualizado_em: string | null; provavel: boolean
 }
-type Parente = { nivel: number; via: string | null; relacao?: string; pessoa: PessoaNo; arestas: Aresta[] }
+type Parente = {
+  nivel: number; via: string | null; relacao?: string; pessoa: PessoaNo; arestas: Aresta[]
+  possivel?: boolean; fraca?: boolean; marca?: string
+  suspeito_homonimo?: boolean; filhos_ocultos?: number
+}
 type Arvore = {
   foco: PessoaNo; ascendentes: Parente[]; descendentes: Parente[]; laterais: Parente[]
   provedores: { codigo: string; disponivel: boolean; motivo: string | null }[]
   criterio_vinculo_fraco: string; isento_k_anonimato: boolean
+  suspeito_homonimo?: boolean; filhos_ocultos?: number
 }
 type Estado = 'idle' | 'carregando' | 'ok' | 'vazio' | 'erro' | 'indisponivel'
 
@@ -56,6 +63,12 @@ function Cartao({ item }: { item: Parente }) {
   return (
     <li className="arvore-cartao">
       <p className="arvore-nivel">{item.nivel > 0 ? `Nível ${item.nivel}` : 'Mesma geração'}{item.via ? ` · via ${item.via}` : ''}</p>
+      {(item.possivel || item.fraca || item.marca === 'possivel') && <span className="selo-provavel">possível</span>}
+      {item.suspeito_homonimo && (
+        <span className="selo-provavel">
+          suspeito de homônimo{item.filhos_ocultos ? ` · ${item.filhos_ocultos} filhos fora da árvore` : ''}
+        </span>
+      )}
       <strong>{p.nome || 'Nome não informado'}</strong>
       {p.cpf && <span className="arvore-cpf">CPF {p.cpf}</span>}
       <Ligacoes p={p} />
@@ -156,6 +169,9 @@ export default function ArvoreGenealogica({ id }: { id: string }) {
       )}
       {estado === 'ok' && arv && (
         <>
+          {(arv.suspeito_homonimo || arv.foco.suspeito_homonimo) && (
+            <p role="status">Esta pessoa tem muitos filhos ligados pelo mesmo nome. A árvore mostra só parte deles.</p>
+          )}
           <div className="arvore-grade">
             <Coluna titulo="Ascendentes" itens={arv.ascendentes} vazio="Nenhum ascendente encontrado nas bases carregadas." />
             <Coluna titulo="Descendentes" itens={arv.descendentes} vazio="Nenhum descendente encontrado nas bases carregadas." />

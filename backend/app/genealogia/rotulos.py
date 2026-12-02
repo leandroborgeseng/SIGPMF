@@ -10,6 +10,9 @@ from __future__ import annotations
 _MASCULINO = frozenset({"1", "M", "MASCULINO", "MASC"})
 _FEMININO = frozenset({"2", "F", "FEMININO", "FEM"})
 
+# Nó com este tanto de filhos ou mais é suspeito de homônimo. A árvore exibe no máximo este tanto.
+LIMITE_FILHOS_HOMONIMO = 50
+
 
 def sexo_codigo(valor) -> str | None:
     """'M', 'F' ou None. Não devolve o texto cru do cadastro."""
@@ -72,6 +75,40 @@ def compor(tipo_anterior: str, classe_nova: str) -> str:
         ("filho", "filho"): "neto",
         ("filho", "genitor"): "conjuge",
     }.get((tipo_anterior, classe_nova), "outro")
+
+
+def classe_mae_ou_pai(parentesco: str | None) -> str | None:
+    """'mae' ou 'pai' quando a aresta distingue. 'mãe/pai' fica de fora."""
+    bruto = _sem_acento((parentesco or "").strip().lower())
+    tem_mae = "mae" in bruto
+    tem_pai = "pai" in bruto
+    if tem_mae == tem_pai:
+        return None
+    return "mae" if tem_mae else "pai"
+
+
+def genitores_fracos(candidatos: list[tuple[str, str, float]]) -> dict[str, str]:
+    """Pessoas que não são o genitor de maior confiança.
+
+    `candidatos` é (pessoa, 'mae'|'pai', confiança). A de maior nota permanece.
+    Empate de nota: fica a chave menor, para o resultado não mudar de leitura em leitura.
+    """
+    melhor: dict[str, dict[str, float]] = {"mae": {}, "pai": {}}
+    for pessoa, classe, nota in candidatos:
+        if classe not in melhor:
+            continue
+        atual = melhor[classe].get(pessoa)
+        if atual is None or nota > atual:
+            melhor[classe][pessoa] = nota
+    fracos: dict[str, str] = {}
+    rotulo_fraco = {"mae": "possível mãe", "pai": "possível pai"}
+    for classe, notas in melhor.items():
+        if len(notas) < 2:
+            continue
+        ordenado = sorted(notas.items(), key=lambda item: (-item[1], item[0]))
+        for pessoa, _nota in ordenado[1:]:
+            fracos[pessoa] = rotulo_fraco[classe]
+    return fracos
 
 
 def lado_linha(sexo: str | None, parentesco: str | None) -> str | None:

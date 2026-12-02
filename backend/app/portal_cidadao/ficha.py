@@ -9,10 +9,19 @@ viram estado "indisponivel", sem exceção para a página.
 """
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Column, DateTime, Integer, MetaData, String, Table, and_, func, or_, select, text
+from sqlalchemy import Boolean, Column, DateTime, Integer, MetaData, Numeric, String, Table, and_, func, or_, select, text
 from sqlalchemy.orm import Session
 
-from app.genealogia.rotulos import classe_local, compor, lado_linha, rotulo, sexo_codigo
+from app.genealogia.rotulos import (
+    LIMITE_FILHOS_HOMONIMO,
+    classe_local,
+    classe_mae_ou_pai,
+    compor,
+    genitores_fracos,
+    lado_linha,
+    rotulo,
+    sexo_codigo,
+)
 from app.identity.cns import mascara as mascara_cns
 from app.identity.nome import mascara_nome, mascara_texto
 from app.models.camadas import (
@@ -42,6 +51,7 @@ ARESTAS = Table(
     Column("destino", String),
     Column("sentido", String),
     Column("parentesco", String),
+    Column("confianca", Numeric(4, 2)),
     Column("ativo", Boolean),
     Column("geracao", Integer),
     schema="gold",
@@ -295,6 +305,22 @@ def _nome(db: Session, cid: str) -> str:
     return (c.nome or "").strip() or "Nome não informado" if c else "Nome não informado"
 
 
+def _cortar_filhos_do_nivel(candidatos: list[tuple]) -> list[tuple]:
+    """Limita os filhos exibidos de cada nó. A aresta continua gravada."""
+    por_conhecido: dict[str, list[tuple]] = {}
+    for item in candidatos:
+        por_conhecido.setdefault(item[1], []).append(item)
+    manter: set[int] = set()
+    for itens in por_conhecido.values():
+        filhos = [i for i in itens if i[2] == "filho"]
+        outros = [i for i in itens if i[2] != "filho"]
+        if len(filhos) >= LIMITE_FILHOS_HOMONIMO:
+            filhos = sorted(filhos, key=lambda i: (-float(i[8] or 0), i[0]))[:LIMITE_FILHOS_HOMONIMO]
+        for i in outros + filhos:
+            manter.add(id(i))
+    return [i for i in candidatos if id(i) in manter]
+
+
 def _genealogia(db: Session, cid: str) -> dict:
     if db.bind.dialect.name == "postgresql":
         _salvo(db, lambda: db.execute(text("SET LOCAL statement_timeout = '10s'")), None)
@@ -307,7 +333,8 @@ def _genealogia(db: Session, cid: str) -> dict:
     papeis = {cid: "ego"}
     # parentesco da aresta que ligou cada pessoa a quem veio antes (serve para paterno/materno)
     chegada: dict[str, str] = {}
-    achados: list[tuple[str, str, str, str, str, str, str]] = []
+    # outro, conhecido, classe, tipo, origem, destino, sentido, parentesco, confianca
+    achados: list[tuple] = []
     for _nivel in range(2):
         if not fronteira or len(achados) >= 80:
             break
@@ -317,40 +344,58 @@ def _genealogia(db: Session, cid: str) -> dict:
             or_(ARESTAS.c.origem.in_(fronteira), ARESTAS.c.destino.in_(fronteira)),
         )
         linhas = db.execute(select(
-            ARESTAS.c.origem, ARESTAS.c.destino, ARESTAS.c.sentido, ARESTAS.c.parentesco).where(cond)).all()
-        proxima: list[str] = []
+            ARESTAS.c.origem, ARESTAS.c.destino, ARESTAS.c.sentido, ARESTAS.c.parentesco,
+            ARESTAS.c.confianca).where(cond)).all()
         marca = set(fronteira)
-        for origem, destino, sentido, parentesco in linhas:
+        brutos: list[tuple] = []
+        ja_neste_nivel: set[str] = set()
+        for origem, destino, sentido, parentesco, confianca in linhas:
             if origem in marca and destino not in vistos:
                 outro, conhecido = destino, origem
             elif destino in marca and origem not in vistos:
                 outro, conhecido = origem, destino
             else:
                 continue
+            if outro in ja_neste_nivel:
+                continue
+            ja_neste_nivel.add(outro)
             classe = classe_local(conhecido, origem, destino, sentido or "", parentesco or "")
             tipo = compor(papeis.get(conhecido, "outro"), classe)
+            nota = float(confianca or 0)
+            brutos.append((outro, conhecido, classe, tipo, origem, destino, sentido or "", parentesco or "", nota))
+        proxima: list[str] = []
+        for outro, conhecido, _classe, tipo, origem, destino, sentido, parentesco, nota in _cortar_filhos_do_nivel(brutos):
+            if outro in vistos or len(achados) >= 80:
+                continue
             vistos.add(outro)
             papeis[outro] = tipo
-            chegada[outro] = parentesco or ""
+            chegada[outro] = parentesco
             proxima.append(outro)
-            achados.append((outro, conhecido, tipo, origem, destino, sentido or "", parentesco or ""))
-            if len(achados) >= 80:
-                break
+            achados.append((outro, conhecido, tipo, origem, destino, sentido, parentesco, nota))
         fronteira = proxima
     if not achados:
         return {"estado": "vazio", "parentes": []}
     ids = {item[0] for item in achados} | {item[1] for item in achados}
     sexos = _salvo(db, lambda: _mapa_sexo(db, ids), {})
     nomes = _salvo(db, lambda: _nomes_cidadaos(db, ids | {cid}), {})
+    candidatos_genitor = []
+    for outro, conhecido, tipo, _origem, _destino, _sentido, parentesco, nota in achados:
+        if conhecido != cid or tipo != "genitor":
+            continue
+        classe_genitor = classe_mae_ou_pai(parentesco)
+        if classe_genitor:
+            candidatos_genitor.append((outro, classe_genitor, float(nota or 0)))
+    fracos = genitores_fracos(candidatos_genitor)
     parentes: list[dict] = []
-    for outro, conhecido, tipo, origem, destino, sentido, parentesco in achados:
+    for outro, conhecido, tipo, origem, destino, sentido, parentesco, _nota in achados:
         lado = lado_linha(sexos.get(conhecido), chegada.get(conhecido)) if tipo == "avo" else None
         via = nomes.get(conhecido) if conhecido != cid else None
         parentes.append({
             "nome": nomes.get(outro) or _nome(db, outro),
-            "parentesco": _vinculo(conhecido, origem, sentido, parentesco, destino=destino,
-                                   papel_anterior=papeis.get(conhecido, "ego"), sexo=sexos.get(outro),
-                                   lado=lado, via=via),
+            "parentesco": fracos.get(outro) or _vinculo(
+                conhecido, origem, sentido, parentesco, destino=destino,
+                papel_anterior=papeis.get(conhecido, "ego"), sexo=sexos.get(outro),
+                lado=lado, via=via),
         })
     return {"estado": "ok", "parentes": parentes}
 
