@@ -129,3 +129,27 @@ def test_ligar_e_desfazer_gravam_auditoria_e_o_indicador_muda(client, tokens, db
     assert _empresa_do_indicador(db, cid)["tem"] is True
     assert [a.acao for a in _auditoria(db, cid)] == [
         "liga_cidadao_empresa", "desfaz_cidadao_empresa", "liga_cidadao_empresa"]
+
+
+def test_motivo_curto_depois_do_strip_vale_para_ligar_e_desfazer(client, tokens, db):
+    """Espaço não conta. O texto gravado na auditoria já vem sem as pontas."""
+    cid, cpf = _cidadao(db)
+    url = f"/api/gold/cidadaos/{cid}/empresa"
+    cab = tokens["admin"]
+    for metodo in ("POST", "DELETE"):
+        for motivo in ("     ", "  abc  "):
+            r = client.request(metodo, url, json={"cnpj": CNPJ, "motivo": motivo}, headers=cab)
+            assert r.status_code == 422, (metodo, motivo, r.text)
+            assert CNPJ not in r.text and cpf not in r.text
+    assert _auditoria(db, cid) == []
+
+    corpo = {"cnpj": CNPJ, "motivo": "  motivo ok  "}
+    liga = client.post(url, json=corpo, headers=cab)
+    assert liga.status_code == 200, liga.text
+    assert _auditoria(db, cid)[0].detalhe["motivo"] == "motivo ok"
+
+    desfaz = client.request("DELETE", url, json=corpo, headers=cab)
+    assert desfaz.status_code == 200, desfaz.text
+    linhas = _auditoria(db, cid)
+    assert [a.acao for a in linhas] == ["liga_cidadao_empresa", "desfaz_cidadao_empresa"]
+    assert [a.detalhe["motivo"] for a in linhas] == ["motivo ok", "motivo ok"]

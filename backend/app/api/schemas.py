@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
 
 class LoginIn(BaseModel):
@@ -43,10 +43,21 @@ class RevelarIn(BaseModel):
 
 
 class EmpresaVinculoIn(BaseModel):
-    """Confirma ou desfaz o vínculo admin. O CNPJ vai no corpo, nunca na URL."""
+    """Confirma ou desfaz o vínculo admin. O CNPJ vai no corpo, nunca na URL.
+
+    O mesmo motivo vale para os dois. Os espaços das pontas saem antes da
+    checagem de tamanho (mínimo 5, máximo 300).
+    """
     model_config = ConfigDict(extra="forbid")
     cnpj: str = Field(min_length=1, max_length=32)
     motivo: str = Field(min_length=5, max_length=300)
+
+    @field_validator("motivo", mode="wrap")
+    @classmethod
+    def _motivo_medido_depois_do_strip(cls, valor, handler):
+        if isinstance(valor, str):
+            valor = valor.strip()
+        return handler(valor)
 
 
 class CargaIn(BaseModel):
