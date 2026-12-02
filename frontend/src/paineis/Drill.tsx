@@ -12,7 +12,7 @@ type Dim = { chave: string; nome: string; ordem?: string[]; rotulos?: Record<str
 type Medida = { chave: string; nome: string; formato: 'n' | 'brl' | 'pct' | 'dias'; aditiva: boolean }
 type Catalogo = Record<string, { dimensoes: Dim[]; medidas: Medida[] }>
 type Linha = Record<string, string | number | boolean | null>
-type Resp = { linhas: Linha[]; ocultos: number; truncado: boolean; calculado: boolean }
+type Resp = { linhas: Linha[]; ocultos: number; truncado: boolean; calculado: boolean; avisos?: string[]; aviso_debito?: string | null; nota?: string | null }
 type Passo = { dim: string; valor: string }
 export type Fixos = Record<string, string | number>
 /** O que um clique abre: o cubo, o recorte já escolhido e a ordem sugerida para descer. */
@@ -144,6 +144,8 @@ export function DrillCubo({ cubo, fixos = {}, caminho, medidas, mesAte, ocultar,
   const periodo = (l: Linha) => (dimTab === 'mes' ? `${anoDoFiltro}-${String(l.mes).padStart(2, '0')}` : String(dimTab ? l[dimTab] : ''))
   const serie: Ponto[] = ehTempo ? linhas.map((l) => ({ periodo: periodo(l), dim: '', valor: Number(l[medida.chave] ?? 0) })) : []
   const podeDescer = dimensoes.length > 1
+  const avisos = r?.avisos ?? []
+  const compararAno = Boolean(anoComparado) && avisos.length === 0
   const csv = () => baixarCsv(nomeArquivo, [dimTabInfo?.nome ?? '', ...lista.map((m) => m.nome)],
     linhas.map((l) => [texto(dimTabInfo, dimTab ? l[dimTab] : null), ...lista.map((m) => (l[m.chave] == null ? null : Number(l[m.chave])))]))
   const nomeDim = (k: string) => c.dimensoes.find((d) => d.chave === k)
@@ -161,6 +163,9 @@ export function DrillCubo({ cubo, fixos = {}, caminho, medidas, mesAte, ocultar,
           ))}
         </ol>
       </nav>
+      {avisos.map((a) => <p key={a} className="sutil">{a}</p>)}
+      {r?.nota && <p className="sutil">{r.nota}</p>}
+      {r?.aviso_debito && <p className="sutil">{r.aviso_debito}</p>}
       {dimensoes.length > 0 && (
         <div className="drill-por" role="group" aria-label="Abrir por">
           <span className="sutil">Abrir por</span>
@@ -168,7 +173,7 @@ export function DrillCubo({ cubo, fixos = {}, caminho, medidas, mesAte, ocultar,
         </div>
       )}
       {!dim ? <p className="sutil">Este é o nível mais detalhado disponível.</p> : !r ? <p className="sutil">Carregando…</p> : linhas.length === 0 ? (
-        <p className="vazio">{r.ocultos ? 'Este recorte tem menos de 5 pessoas e não é mostrado, para não identificar ninguém.' : 'Sem dados neste recorte.'}</p>
+        r.aviso_debito ? null : <p className="vazio">{r.ocultos ? 'Este recorte tem menos de 5 pessoas e não é mostrado, para não identificar ninguém.' : 'Sem dados neste recorte.'}</p>
       ) : (
         <>
           {ehTempo && (
@@ -188,7 +193,7 @@ export function DrillCubo({ cubo, fixos = {}, caminho, medidas, mesAte, ocultar,
                     </th>
                   ))}
                   {total != null && <th scope="col" className="num">% do total</th>}
-                  {anoComparado && <th scope="col" className="num">Sobre {Number(filtros[anoComparado]) - 1}</th>}
+                  {compararAno && anoComparado && <th scope="col" className="num">Sobre {Number(filtros[anoComparado]) - 1}</th>}
                 </tr>
               </thead>
               <tbody>
@@ -205,7 +210,7 @@ export function DrillCubo({ cubo, fixos = {}, caminho, medidas, mesAte, ocultar,
                       {!ehTempo && <td className="drill-col-barra" aria-hidden="true"><span className="barras-h-trilho"><span className="barras-h-barra" style={{ width: `${Math.max(1, (v / topo) * 100)}%` }} /></span></td>}
                       {lista.map((m) => <td key={m.chave} className={`num${m.chave === medida.chave ? ' forte' : ''}`}>{fmtMedida(l[m.chave] as number | null, m.formato)}</td>)}
                       {total != null && <td className="num sutil">{total ? pct((v / total) * 100) : '—'}</td>}
-                      {anoComparado && <td className="num sutil">{delta == null ? '—' : Math.abs(delta) < 0.05 ? '= igual' : `${delta > 0 ? '▲' : '▼'} ${pct(Math.abs(delta))}`}</td>}
+                      {compararAno && <td className="num sutil">{delta == null ? '—' : Math.abs(delta) < 0.05 ? '= igual' : `${delta > 0 ? '▲' : '▼'} ${pct(Math.abs(delta))}`}</td>}
                     </tr>
                   )
                 })}
@@ -217,7 +222,7 @@ export function DrillCubo({ cubo, fixos = {}, caminho, medidas, mesAte, ocultar,
                     {!ehTempo && <td className="drill-col-barra" aria-hidden="true" />}
                     {lista.map((m) => <td key={m.chave} className="num">{m.aditiva ? fmtMedida(linhas.reduce((s, l) => s + Number(l[m.chave] ?? 0), 0), m.formato) : ''}</td>)}
                     {total != null && <td />}
-                    {anoComparado && <td />}
+                    {compararAno && <td />}
                   </tr>
                 </tfoot>
               )}

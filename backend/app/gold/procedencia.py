@@ -38,6 +38,10 @@ _PREFIXOS = (
     ("trib_devedores", "DIVIDA"),
     ("trib_saldo", "DIVIDA"),
     ("trib_maiores", "DIVIDA"),
+    ("trib_exercicio", "FINANCEIRO"),
+    ("qualidade_exercicio", "FINANCEIRO"),
+    ("qualidade_vencimento", "FINANCEIRO"),
+    ("qualidade_debito", "SIL"),
     ("kpi", "OURO"),
 )
 

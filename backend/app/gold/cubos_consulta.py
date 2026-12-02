@@ -97,11 +97,11 @@ def consulta(db: Session, cubo: str, agrupar: list[str], medidas: list[str] | No
         raise ConsultaInvalida(f"O cubo {cubo} não tem mês.")
     vazio = {"linhas": [], "ocultos": 0, "truncado": False, "calculado": False}
     if not existe(db, c["tabela"]):
-        return vazio
+        return _enriquecer(db, cubo, agrupar, vazio)
     chave = (geracao(db), cubo, tuple(agrupar), tuple(medidas), tuple(sorted(filtros.items())), mes_ate)
     if chave in _cache:
         _cache.move_to_end(chave)
-        return _cache[chave]
+        return _enriquecer(db, cubo, agrupar, _cache[chave])
     col = lambda d: "d.nome" if d == "bairro" else f"c.{d}"  # noqa: E731
     sel = [f"{col(d)} AS {d}" for d in agrupar] + [f"{c['medidas'][m]} AS {m}" for m in medidas]
     onde, params = [], {}
@@ -127,7 +127,7 @@ def consulta(db: Session, cubo: str, agrupar: list[str], medidas: list[str] | No
         ocultos = db.scalar(text(f"SELECT count(*) FROM ({sql}) g WHERE _n < {corte}"), params) or 0
     except ProgrammingError:
         db.rollback()
-        return vazio
+        return _enriquecer(db, cubo, agrupar, vazio)
     from app.gold.procedencia import carimbo
     fonte = {"saude": "SAUDE", "tributario": "FINANCEIRO", "divida": "DIVIDA", "imoveis": "IPTU", "empresas": "SIL",
              "educacao": "EDUCACAO", "pessoas": "OURO", "rh": "PORTAL_RH", "despesa": "AUDESP", "receita": "AUDESP",
@@ -137,4 +137,25 @@ def consulta(db: Session, cubo: str, agrupar: list[str], medidas: list[str] | No
     _cache[chave] = r
     while len(_cache) > CACHE_MAX:
         _cache.popitem(last=False)
+    return _enriquecer(db, cubo, agrupar, r)
+
+
+def _enriquecer(db: Session, cubo: str, agrupar: list[str], bruto: dict) -> dict:
+    """Avisos calculados na hora da consulta, fora do cache do cubo."""
+    r = dict(bruto)
+    if cubo == "tributario":
+        from datetime import date
+
+        from app.silver.faixa_lancamento import avisos_exercicio_incompleto, contagens_publicas
+        hoje = date.today()
+        r["avisos"] = avisos_exercicio_incompleto(contagens_publicas(db, hoje), hoje.year)
+    if cubo == "saude":
+        from app.silver.fatos import nota_especialidades
+        r["nota"] = nota_especialidades(db)
+    if cubo == "empresas":
+        from app.silver.faixa_lancamento import aviso_debito_sil
+        aviso = aviso_debito_sil(db)
+        r["aviso_debito"] = aviso
+        if aviso and "possui_debito" in agrupar:
+            r["linhas"] = []
     return r

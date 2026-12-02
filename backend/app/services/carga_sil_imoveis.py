@@ -14,13 +14,14 @@ import csv
 import logging
 import threading
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TextIO
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.models.controle import Execucao, Log
 
 log = logging.getLogger("sigpmf.sil")
@@ -181,7 +182,28 @@ def _mensagem(ex: Execucao) -> str:
             f"ignorados={ex.ignorados} duplicados={ex.duplicados} lotes={ex.lotes}")
 
 
+def interromper_orfas(db: Session, agora: datetime | None = None) -> int:
+    """em_andamento deste tipo sem atividade além de CARGA_ALERTA_MIN vira interrompida. Não apaga bronze."""
+    from app.services import trava as tv
+    agora = agora or datetime.now(UTC)
+    limite = timedelta(minutes=get_settings().carga_alerta_min)
+    n = 0
+    for ex in list(db.scalars(select(Execucao).where(Execucao.tipo == TIPO, Execucao.status == "em_andamento"))):
+        ref = ex.atualizado_em or ex.iniciado_em
+        if ref is not None and ref.tzinfo is None:
+            ref = ref.replace(tzinfo=UTC)
+        if ref is not None and agora - ref <= limite:
+            continue
+        tv.interromper(db, ex, "sistema", "sem atividade além do limite", automatico=True)
+        log.warning("carga_sil_imoveis_fisico interrompida por falta de atividade")
+        n += 1
+    if n:
+        db.commit()
+    return n
+
+
 def _abre(db: Session, usuario: str | None) -> Execucao:
+    interromper_orfas(db)
     ex = Execucao(tipo=TIPO, sistema=SISTEMA, status="em_andamento",
                   usuario=usuario[:200] if usuario else None,
                   modo="completa", etapa="leitura", tabela_atual=TABELA, atualizado_em=datetime.now(UTC),

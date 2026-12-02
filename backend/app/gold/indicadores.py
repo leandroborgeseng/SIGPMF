@@ -20,7 +20,14 @@ from app.models.camadas import (
     UnidadeSaude,
     Vacinacao,
 )
-from app.silver.fatos import NOMES_TRIBUTO, nomes, rotulo_especialidade
+from app.silver.faixa_lancamento import (
+    aviso_debito_sil,
+    avisos_exercicio_incompleto,
+    contagens_publicas,
+    filtro_publico,
+    resumo_fora,
+)
+from app.silver.fatos import NOMES_TRIBUTO, nomes, percentual_sem_nome, rotulo_especialidade
 
 MINIMO_CELULA = 5
 G1 = literal_column("1")  # GROUP BY pela 1ª coluna do SELECT (SQLAlchemy 2.1 não aceita o inteiro)
@@ -52,14 +59,15 @@ def reconstruir(db: Session) -> dict[str, int]:
     add("kpi", db.scalar(select(func.count()).select_from(DividaAtiva).where(DividaAtiva.em_aberto.is_(True),
                                                                            DividaAtiva.protestos > 0)), dim="protestadas")
     ano = hoje.year
+    publico = filtro_publico(hoje)
     lan_ano = select(func.coalesce(func.sum(Lancamento.valor), 0), func.coalesce(func.sum(Lancamento.valor_pago), 0)).where(
-        Lancamento.exercicio == ano)
+        publico, Lancamento.exercicio == ano)
     lancado, pago = db.execute(lan_ano).one()
     add("kpi", lancado, dim="lancado_ano")
     add("kpi", pago, dim="arrecadado_ano")
     venc = db.execute(select(func.coalesce(func.sum(Lancamento.valor), 0),
                              func.coalesce(func.sum(Lancamento.valor).filter(Lancamento.pago.is_(False)), 0))
-                      .where(Lancamento.vencimento < hoje)).one()
+                      .where(publico, Lancamento.vencimento < hoje)).one()
     add("kpi", round(100.0 * float(venc[1]) / float(venc[0]), 1) if venc[0] else 0, dim="inadimplencia_pct")
     esp = db.execute(select(func.avg(Agendamento.dias_espera))).scalar()
     add("kpi", round(float(esp), 1) if esp is not None else 0, dim="espera_media_dias")
@@ -80,14 +88,20 @@ def reconstruir(db: Session) -> dict[str, int]:
             add("saude_agend_especialidade", n, dim=nome)
             add("saude_espera_especialidade", round(float(media), 1) if media is not None else 0, dim=nome)
     _qualidade_especialidade(db, add, dims["especialidades"])
+    _qualidade_lancamentos(db, add, hoje)
+    for msg in avisos_exercicio_incompleto(contagens_publicas(db, hoje), ano):
+        add("trib_exercicio_incompleto", 1, dim=msg)
+    aviso_debito = aviso_debito_sil(db)
+    if aviso_debito:
+        add("qualidade_debito_sil", 1, dim=aviso_debito)
     # ---- Fazenda
     for p, lan, pg in db.execute(select(_mes(Lancamento.vencimento), func.sum(Lancamento.valor), func.sum(Lancamento.valor_pago))
-                                 .where(Lancamento.vencimento.is_not(None)).group_by(G1)):
+                                 .where(publico, Lancamento.vencimento.is_not(None)).group_by(G1)):
         add("trib_lancado_mes", lan, periodo=p)
         add("trib_pago_mes", pg, periodo=p)
     for t, total, aberto in db.execute(select(Lancamento.tributo, func.sum(Lancamento.valor),
                                               func.sum(Lancamento.valor).filter(Lancamento.pago.is_(False)))
-                                       .where(Lancamento.vencimento < hoje).group_by(G1)):
+                                       .where(publico, Lancamento.vencimento < hoje).group_by(G1)):
         add("trib_inadimplencia_tributo", round(100.0 * float(aberto or 0) / float(total), 1) if total else 0,
             dim=NOMES_TRIBUTO.get(t or "", t or "Outro"))
     for a, s in db.execute(select(DividaAtiva.ano, func.sum(DividaAtiva.saldo)).where(DividaAtiva.em_aberto.is_(True)).group_by(G1)):
@@ -111,6 +125,17 @@ def reconstruir(db: Session) -> dict[str, int]:
     return {"indicadores": len(out)}
 
 
+def _qualidade_lancamentos(db: Session, add, hoje: date) -> None:
+    """Exercício ou vencimento fora da faixa: a prata guarda a linha; a qualidade mostra contagem e valor."""
+    fora = resumo_fora(db, hoje)
+    n, valor = fora["exercicio"]
+    add("qualidade_exercicio_invalido", n, dim="contagem")
+    add("qualidade_exercicio_invalido", valor, dim="valor")
+    n, valor = fora["vencimento"]
+    add("qualidade_vencimento_invalido", n, dim="contagem")
+    add("qualidade_vencimento_invalido", valor, dim="valor")
+
+
 def _qualidade_especialidade(db: Session, add, especialidades: dict) -> None:
     """Qualidade do dicionário de especialidades: % de atendimentos/agendamentos cujo código não tem nome em
     Aux_Especialidades e os códigos sem nome mais usados (por tabela de origem), para o DBA achar o dicionário certo.
@@ -120,7 +145,8 @@ def _qualidade_especialidade(db: Session, add, especialidades: dict) -> None:
         col = modelo.especialidade
         sem_nome = (col.is_not(None) & col.not_in(conhecidos)) if conhecidos else col.is_not(None)
         total, faltando = db.execute(select(func.count(), func.count().filter(sem_nome))).one()
-        add("saude_especialidade_sem_nome", round(100.0 * faltando / total, 1) if total else 0, dim=rotulo)
+        add("saude_especialidade_sem_nome", percentual_sem_nome(int(total or 0), int(faltando or 0)), dim=rotulo)
         for cod, n in db.execute(select(col, func.count()).where(sem_nome).group_by(G1).order_by(func.count().desc()).limit(30)):
             if n >= MINIMO_CELULA:
                 add("saude_especialidade_codigo_sem_nome", n, dim=f"{tabela} · código {cod}")
+    add("saude_especialidade_dicionario", len(conhecidos), dim="Aux_Especialidades")

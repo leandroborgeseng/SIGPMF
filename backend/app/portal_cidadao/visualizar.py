@@ -21,6 +21,7 @@ from app.identity.cpf import mascara
 from app.models.camadas import Cidadao, DadoGold, Identificador, Imovel, ImovelPossuidor, Lancamento
 from app.models.controle import Usuario
 from app.portal_cidadao import ficha as ficha_portal
+from app.silver.faixa_lancamento import filtro_publico
 
 HEADER_VIS = "X-SIGPMF-Visualizar-Como"
 HEADER_MOTIVO = "X-SIGPMF-Motivo"
@@ -109,8 +110,9 @@ def conta_publica(db: Session, c: Cidadao, *, modo_teste: bool, csrf: str, expir
     posses = list(db.scalars(select(ImovelPossuidor).where(
         ImovelPossuidor.cidadao_id == c.cidadao_id, ImovelPossuidor.ativo.is_(True))))
     imoveis = list(db.scalars(select(Imovel).where(Imovel.codi.in_([p.codi for p in posses])))) if posses else []
-    lancs = list(db.scalars(select(Lancamento).where(Lancamento.cidadao_id == c.cidadao_id)
-                            .order_by(Lancamento.vencimento.desc().nulls_last()).limit(300)))
+    lancs = list(db.scalars(select(Lancamento).where(
+        Lancamento.cidadao_id == c.cidadao_id, filtro_publico())
+        .order_by(Lancamento.vencimento.desc().nulls_last()).limit(300)))
     hoje = date.today()
     abertos = [x for x in lancs if not x.pago]
     vencidos = [x for x in abertos if x.vencimento and x.vencimento < hoje]

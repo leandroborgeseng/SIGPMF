@@ -115,6 +115,8 @@ def interromper(db: Session, ex: Execucao, usuario: str, motivo: str, automatico
     audita(db, usuario, "execucao_interrompida", f"execucao:{ex.id}",
            {"tipo": ex.tipo, "sistema": ex.sistema, "status_anterior": anterior, "motivo": motivo,
             "automatico": automatico, "parada_min": round(parada_min(ex), 1)}, ip, commit=False)
+    from app.services.agenda import espelhar_execucao
+    espelhar_execucao(db, ex)
 
 
 def limpa_orfas(db: Session, sistema: str, usuario: str, motivo: str = "sem processo vivo (trava livre)") -> int:

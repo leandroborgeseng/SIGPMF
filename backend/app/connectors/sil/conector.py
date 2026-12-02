@@ -18,7 +18,7 @@ from typing import Any
 
 import httpx
 
-from app.connectors.sil.cliente import NAO_LOCALIZADO, ClienteSil, ErroSil, RespostaNaoJson, SilDesabilitado
+from app.connectors.sil.cliente import NAO_LOCALIZADO, ClienteSil, ErroSil, FalhaSil, RespostaNaoJson, SilDesabilitado
 from app.connectors.sil.config import ConfigSil
 
 __all__ = ["ConfigSil", "ErroSil", "SilConnector", "achata_empresa"]
@@ -34,6 +34,33 @@ COLUNAS_EMPRESAS = ("Ccm", "CNPJCPF", "Nome", "PossuiDebito", "Endereco", "Bairr
 MOTIVO_PULO = "sil_resposta_inesperada"  # quarentena: Sequencia pulada por 200 inesperado (sem valores)
 CHAVE_PULO = "_pulo_sil"  # marcador na linha devolvida por ler_pagina (a carga grava na quarentena, não na bronze)
 PULOS_SEGUIDOS_PADRAO = 3
+
+
+def _maior_ccm(out: list[dict], ultima: tuple | None) -> int:
+    maior = 0
+    for item in out:
+        try:
+            maior = max(maior, int(item.get("Ccm") or 0))
+        except (TypeError, ValueError):
+            continue
+    if ultima:
+        try:
+            maior = max(maior, int(ultima[0]))
+        except (TypeError, ValueError, IndexError):
+            pass
+    return maior
+
+
+def _fim_por_500(exc: BaseException, conn, sequencia: int, out: list[dict], ultima: tuple | None) -> bool:
+    """500 depois das retentativas, já além do maior CCM guardado, com o último lote incompleto ou o checkpoint no fim."""
+    if getattr(exc, "status", None) != 500:
+        return False
+    maior = _maior_ccm(out, ultima)
+    if int(sequencia) <= maior:
+        return False
+    lote_incompleto = conn.lotes > 0 and not conn.ultimo_lote_cheio
+    checkpoint_no_fim = conn.lotes == 0 and maior > 0
+    return lote_incompleto or checkpoint_no_fim
 
 
 def max_pulos_seguidos() -> int:
@@ -223,7 +250,13 @@ class SilConnector:
                     log.info("SIL: teto de %d lote(s) por execução atingido (SIL_MAX_LOTES_POR_EXECUCAO)",
                              conn.teto)
                 break
-            lote = self.lote_empresas(conn, seq)
+            try:
+                lote = self.lote_empresas(conn, seq)
+            except FalhaSil as exc:
+                if _fim_por_500(exc, conn, seq, out, ultima):
+                    log.warning("SIL: fim por 500 após o último CCM")
+                    break
+                raise
             out.extend(lote)
             if conn.alerta:  # para sem pedir outra página; o checkpoint fica no último CCM gravado
                 conn.truncado = True
