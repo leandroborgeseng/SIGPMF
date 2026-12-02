@@ -35,9 +35,13 @@ from app.connectors.eddydata.recursos import (
     COLUNAS_BRONZE,
     COLUNAS_ESPERADAS,
     ESCOPO_OBRIGATORIO,
+    IGNORADOS,
     RECURSOS_APOIO,
     RELATIONS,
+    SEM_ESCOPO,
 )
+
+_PROIBIDO_SEM_ESCOPO = ("orgao.id", "exercicio.id", "orgao_id", "exercicio_id")
 
 log = logging.getLogger("sigpmf.conector.eddydata")
 
@@ -133,13 +137,23 @@ class EddydataConnector:
             raise OperacaoProibida("recurso fora da allowlist")
         return nome
 
+    def _recusa_escopo_proibido(self, recurso: str, params: dict) -> None:
+        if recurso not in SEM_ESCOPO:
+            return
+        if any(k in params for k in _PROIBIDO_SEM_ESCOPO):
+            raise OperacaoProibida("escopo proibido neste recurso")
+
     def _escopos(self, conn: _Sessao, recurso: str) -> list[dict]:
+        if recurso in IGNORADOS:
+            return []
         if recurso in _FILHOS:
             pai, chave = _FILHOS[recurso]
             return [{chave: i} for i in self._coletar_ids(conn, pai)]
+        if recurso in SEM_ESCOPO:
+            return [{}]
         obr = ESCOPO_OBRIGATORIO.get(recurso)
         if not obr:
-            return [{}]
+            raise ErroConfiguracao("recurso sem classificação de escopo")
         if obr == ("ppa.id",):
             pares = [{"ppa.id": str(i)} for i in conn.ppas]
         elif obr == ("orgao.id",):
@@ -201,6 +215,7 @@ class EddydataConnector:
         """Página 1 em diante. 0 e 1 devolvem os mesmos itens, então 0 não é pedida."""
         if pagina is None or pagina < 1:
             pagina = 1
+        self._recusa_escopo_proibido(recurso, params)
         conn.inicio = self._inicio = 1
         cli = conn.cliente
         corpo = cli.get(cli.caminho_lista(recurso, pagina, limite), params)

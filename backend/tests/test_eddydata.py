@@ -33,7 +33,14 @@ from app.connectors.eddydata.prata import (
     reserva_liquida,
     vincula_reserva,
 )
-from app.connectors.eddydata.recursos import ESCOPO_OBRIGATORIO, RECURSOS_PERMITIDOS, RELATIONS
+from app.connectors.eddydata.recursos import (
+    COLUNAS_BRONZE,
+    ESCOPO_OBRIGATORIO,
+    IGNORADOS,
+    RECURSOS_PERMITIDOS,
+    RELATIONS,
+    SEM_ESCOPO,
+)
 from app.models.camadas import Cidadao, RegistroBronze
 from app.models.controle import Agendamento, Execucao
 from app.models.eddydata import (
@@ -859,6 +866,70 @@ def test_catalogo_com_escopo_conhecido_nao_sai_sem_filtro():
         assert con._escopos(cheio, recurso) == []
         con._coletar_ids = lambda _conn, _recurso: ["88011"]
         assert con._escopos(cheio, recurso) == [{chave: "88011"}]
+    for recurso in SEM_ESCOPO:
+        assert con._escopos(cheio, recurso) == [{}]
+        assert con._escopos(vazio, recurso) == [{}]
+    for recurso in IGNORADOS:
+        assert con._escopos(cheio, recurso) == []
+    with pytest.raises(ErroConfiguracao, match="classificação"):
+        con._escopos(cheio, "fantasma")
+
+
+def test_catalogo_todo_recurso_esta_classificado():
+    """Cada recurso do catálogo tem exatamente uma classe: escopo, filho, sem escopo ou ignorável."""
+    grupos = (set(ESCOPO_OBRIGATORIO), set(_FILHOS), set(SEM_ESCOPO), set(IGNORADOS))
+    uniao: set[str] = set()
+    for grupo in grupos:
+        assert grupo <= set(RECURSOS_PERMITIDOS)
+        assert uniao.isdisjoint(grupo)
+        uniao |= grupo
+    assert uniao == set(RECURSOS_PERMITIDOS)
+    for recurso in RECURSOS_PERMITIDOS:
+        assert sum(recurso in grupo for grupo in grupos) == 1, recurso
+
+
+def test_sem_escopo_nao_recebe_orgao_nem_exercicio(monkeypatch):
+    token = _jwt({"id": 0, "iat": 1, "chave": _chave()})
+    chamadas = []
+
+    def handler(request: httpx.Request):
+        path, q = request.url.path, dict(request.url.params)
+        chamadas.append((path, q))
+        if "planos-plurianuais" in path:
+            return httpx.Response(200, json=_pagina([_base_descoberta()]))
+        if any(f"/{nome}/" in path for nome in SEM_ESCOPO):
+            return httpx.Response(200, json=_pagina(
+                [{"id": 1, "codigo": "ZZ", "nome": "ZZTESTE", "descricao": "ZZTESTE"}]))
+        return httpx.Response(200, json=_pagina([]))
+
+    con = _conector(monkeypatch, token, handler, hoje=date(2026, 12, 2))
+    s = con.abrir()
+    try:
+        for recurso in sorted(SEM_ESCOPO & set(COLUNAS_BRONZE)):
+            con.ler_pagina(s, recurso, None, ("id",), None, 20)
+    finally:
+        s.close()
+    for recurso in SEM_ESCOPO:
+        vistas = [q for p, q in chamadas if f"/{recurso}/" in p]
+        assert vistas, recurso
+        for q in vistas:
+            assert "orgao.id" not in q and "exercicio.id" not in q
+            assert "orgao_id" not in q and "exercicio_id" not in q
+
+
+def test_sem_escopo_recusa_filtro_de_orgao_e_exercicio():
+    cfg = ConfigEddydata(
+        base_url="https://eddy.example", subdominio="cidade", token="t", base_url_homolog=None,
+        subdominio_homolog=None, usar_homolog=False, cidade="1", timeout_s=5, tentativas=0,
+        req_por_s=20, limite_pagina=200, assinatura="nenhuma", exercicios_atras=1, carregar_almox=False,
+    )
+    con = _conector_mudo(cfg)
+    for recurso in SEM_ESCOPO:
+        for chave in ("orgao.id", "exercicio.id", "orgao_id", "exercicio_id"):
+            with pytest.raises(OperacaoProibida, match="escopo proibido"):
+                con._recusa_escopo_proibido(recurso, {chave: "88011"})
+        con._recusa_escopo_proibido(recurso, {})
+        con._recusa_escopo_proibido(recurso, {"relations": "contrato", "data$ge": "2026-01-01"})
 
 
 def test_departamentos_e_setores_filtram_por_orgao(monkeypatch):

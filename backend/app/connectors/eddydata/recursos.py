@@ -46,6 +46,28 @@ ESCOPO_OBRIGATORIO = {
     "reservas-dotacao": ("orgao.id", "exercicio.id"),
 }
 
+# Auditoria GET 02/12: respondem sem filtro. orgao.id e exercicio.id quebram
+# vários destes. O conector recusa os dois, nas duas grafias.
+SEM_ESCOPO = frozenset({
+    "recursos",
+    "contrato-aditamentos",
+    "contrato-fiscais",
+    "favorecidos",
+    "emenda-parlamentars",
+    "posicoes-estoque",
+    "planos-plurianuais",
+    "ppa-periodos",
+})
+
+# saldos-estoque: 500 createQueryBuilder em toda variante. Defeito da API,
+# não falta de filtro. Fora da carga padrão enquanto o almox está desligado;
+# com o almox ligado, a carga pula o recurso.
+MOTIVO_SALDOS_ESTOQUE = (
+    "saldos-estoque ignorado: a API responde 500 createQueryBuilder "
+    "(defeito da origem, auditoria GET 02/12)"
+)
+IGNORADOS = {"saldos-estoque": MOTIVO_SALDOS_ESTOQUE}
+
 # Campo de data real, quando a estrutura ou a consulta de 01/12 confirmou.
 # Sem campo, a carga do exercício configurado é cheia.
 CAMPO_INCREMENTAL = {
