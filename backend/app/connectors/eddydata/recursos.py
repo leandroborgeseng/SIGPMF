@@ -37,6 +37,7 @@ ESCOPO_OBRIGATORIO = {
     "liquidacoes": ("orgao.id", "exercicio.id"),
     "pagamentos": ("orgao.id", "exercicio.id"),
     "contratos": ("orgao.id",),
+    "convenios": ("orgao.id",),
     "fichas-despesa": ("orgao_id", "exercicio_id"),
     "fichas-receita": ("orgao_id", "exercicio_id"),
     "receitas": ("exercicio.id",),
