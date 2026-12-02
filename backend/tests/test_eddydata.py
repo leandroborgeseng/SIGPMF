@@ -1016,6 +1016,17 @@ def test_programas_filtram_por_ppa(monkeypatch):
     assert queries == [{"ppa.id": "7701"}, {"ppa.id": "7702"}]
 
 
+def test_rcms_filtram_por_orgao_e_exercicio(monkeypatch):
+    linhas, queries = _params_do_recurso(monkeypatch, "rcms")
+    assert [x["id"] for x in linhas]
+    assert queries == [
+        {"orgao.id": "88011", "exercicio.id": "77025"},
+        {"orgao.id": "88011", "exercicio.id": "77026"},
+        {"orgao.id": "88012", "exercicio.id": "77025"},
+        {"orgao.id": "88012", "exercicio.id": "77026"},
+    ]
+
+
 def test_licitacoes_filtram_por_orgao(monkeypatch):
     linhas, queries = _params_do_recurso(monkeypatch, "licitacoes")
     assert [x["id"] for x in linhas]
