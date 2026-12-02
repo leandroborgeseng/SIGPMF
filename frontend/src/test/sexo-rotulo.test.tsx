@@ -56,12 +56,12 @@ describe('ficha da consulta interna', () => {
   })
 
   it('código desconhecido sem rótulo vira Não informado', async () => {
-    mockFicha({ ...ficha, dados: [{ dominio: 'identificacao', campo: 'sexo', valor: 'M', fonte: 'ZZTESTE', atualizado_em: null }] })
+    mockFicha({ ...ficha, dados: [{ dominio: 'identificacao', campo: 'sexo', valor: 'X', fonte: 'ZZTESTE', atualizado_em: null }] })
     salvaSessao({ token: 't', perfil: 'leitura', nome: 'ZZTESTE' })
     render(<MemoryRouter initialEntries={['/simulador?cid=zz-cid']}><AuthProvider><Simulador /></AuthProvider></MemoryRouter>)
     const sexo = (await screen.findByText('Sexo')).closest('div')
     expect(sexo).toHaveTextContent('Não informado')
-    expect(sexo).not.toHaveTextContent('M')
+    expect(sexo).not.toHaveTextContent('X')
   })
 })
 

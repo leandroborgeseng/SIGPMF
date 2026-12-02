@@ -10,11 +10,17 @@ from app.identity.sexo import dado_com_rotulo, rotulo_sexo
     ("1", "Masculino"),
     ("2", "Feminino"),
     (" 2 ", "Feminino"),
+    ("M", "Masculino"),
+    ("m", "Masculino"),
+    (" m ", "Masculino"),
+    ("F", "Feminino"),
+    ("f", "Feminino"),
+    (" F ", "Feminino"),
     (0, "Não informado"),
     (3, "Não informado"),
     ("", "Não informado"),
     (None, "Não informado"),
-    ("M", "Não informado"),
+    ("X", "Não informado"),
 ])
 def test_rotulo_sexo(valor, esperado):
     assert rotulo_sexo(valor) == esperado
