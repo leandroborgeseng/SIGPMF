@@ -580,6 +580,11 @@ def materializar(db: Session) -> dict:
     geracao = _geracao(db)
     _mede("pessoas", lambda: _pessoas(db, geracao))
     _mede("fortes", lambda: _fortes(db, geracao))
+    # A geração nova ainda não está em pg_statistic. Sem este ANALYZE o passo
+    # similar estima 1 linha e escolhe (geracao, nome_norm) + Sort em vez do
+    # índice (geracao, primeiro_token, cidadao_id) com LIMIT 200.
+    db.execute(text("ANALYZE gold.genealogia_pessoas"))
+    db.execute(text("ANALYZE gold.genealogia_arestas"))
     _mede("fracas", lambda: _fracas(db, geracao, trgm))
     arestas = int(db.scalar(text("SELECT count(*) FROM gold.genealogia_arestas WHERE geracao = :g"), {"g": geracao}) or 0)
     pessoas = int(db.scalar(text("SELECT count(*) FROM gold.genealogia_pessoas WHERE geracao = :g"), {"g": geracao}) or 0)
