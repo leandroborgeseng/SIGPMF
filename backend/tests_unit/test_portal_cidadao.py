@@ -241,7 +241,7 @@ class TestFichaPortal(unittest.TestCase):
             db.add(Identificador(cidadao_id=self.CID, tipo="cns", valor="898001111111111"))
             db.add(Identificador(cidadao_id=self.OUTRO, tipo="cpf", valor=self.CPF_OUTRO))
             db.add(Identificador(cidadao_id=self.PARENTE, tipo="cpf", valor=self.CPF_PARENTE))
-            for campo, valor in (("nome_mae", "Mae ZZTESTE"), ("nome_pai", "Pai ZZTESTE"), ("sexo", "F"),
+            for campo, valor in (("nome_mae", "Mae ZZTESTE"), ("nome_pai", "Pai ZZTESTE"), ("sexo", "1"),
                                  ("diagnostico", "NAO EXPOR")):
                 db.add(DadoGold(cidadao_id=self.CID, dominio="identificacao", campo=campo, valor=valor,
                                 sistema="ZZTESTE", mais_recente=True))
@@ -334,7 +334,8 @@ class TestFichaPortal(unittest.TestCase):
         corpo = cad.json()
         self.assertEqual(corpo["nome_mae"]["valor"], "Mae ZZTESTE")
         self.assertEqual(corpo["nome_pai"]["valor"], "Pai ZZTESTE")
-        self.assertEqual(corpo["sexo"]["valor"], "F")
+        self.assertEqual(corpo["sexo"]["valor"], "1")
+        self.assertEqual(corpo["sexo_rotulo"], "Masculino")
         self.assertIn("***", corpo["cns"])
         self.assertIn("Rua de Teste ZZTESTE", corpo["enderecos"][0]["valor"])
         self.assertNotIn("diagnostico", corpo)

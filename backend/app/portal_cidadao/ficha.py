@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.identity.cns import mascara as mascara_cns
 from app.identity.nome import mascara_nome, mascara_texto
+from app.identity.sexo import rotulo_sexo
 from app.models.camadas import (
     Agendamento,
     Atendimento,
@@ -89,10 +90,12 @@ def cadastro(db: Session, cid: str) -> dict:
         if extra and extra.valor:
             enderecos = [{"valor": extra.valor, "fonte": extra.sistema, "atualizado_em": extra.fonte_atualizado_em,
                           "mais_recente": True}]
+    sexo = _campo(dados.get("sexo"))
     return {
         "nome_mae": _campo(dados.get("nome_mae")),
         "nome_pai": _campo(dados.get("nome_pai")),
-        "sexo": _campo(dados.get("sexo")),
+        "sexo": sexo,
+        "sexo_rotulo": rotulo_sexo(sexo["valor"]),
         "cns": mascara_cns(cns),
         "enderecos": enderecos,
     }
