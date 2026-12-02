@@ -41,10 +41,26 @@ pedida. A parada usa `last`, `totalPages` e o tamanho real de `content`. `number
 é o total geral, não o tamanho da página. Lista pura também é aceita. `GET /{id}` não entra
 na carga. `estrutura-entidade` alimenta o aviso de coluna sumida.
 
-Um 500 com “Condições obrigatórias não satisfeitas” não repete. O texto cita o filtro, na
-grafia da API: `contratos`, `departamentos` e `setores` exigem `orgao.id`; `unidades` exige
-`ppa.id`; `empenhos` exige `orgao.id` e `exercicio.id`; `fichas-despesa` exige `orgao_id` e
-`exercicio_id`. O id do exercício não segue o ano depois de 2023 (2026=97, 2027=102). O mapa
+Um 500 com “Condições obrigatórias não satisfeitas” não repete. Outro 500 continua erro.
+`saldos-estoque` é a exceção: a auditoria GET 02/12 viu 500 `createQueryBuilder` em toda
+variante, defeito da API. Com o almox ligado, a amostra e a carga completa pulam esse
+recurso, gravam o motivo na execução e seguem. Sem o almox, ele nem entra na carga.
+
+Filtros confirmados pela auditoria GET 02/12. A grafia é a da API.
+
+| Recurso | Filtro |
+| --- | --- |
+| `unidades`, `programas`, `acoes` | `ppa.id`, dos planos e períodos que a descoberta já lê |
+| `departamentos`, `setores`, `contratos`, `convenios`, `licitacoes` | `orgao.id` |
+| `empenhos`, `liquidacoes`, `pagamentos`, `rcms` | `orgao.id` e `exercicio.id` |
+| `reservas-dotacao` | `orgao.id` e `exercicio.id` (a janela de exercício) |
+| `fichas-despesa`, `fichas-receita` | `orgao_id` e `exercicio_id` |
+| `receitas` | só `exercicio.id` |
+| `reserva-dotacao-itens` | `reserva.id` |
+| `reserva-dotacao-estornos` | `reserva_item.id` |
+| `recursos`, `contrato-aditamentos`, `contrato-fiscais`, `favorecidos`, `emenda-parlamentars`, `posicoes-estoque`, `planos-plurianuais`, `ppa-periodos` | sem filtro; `orgao.id` e `exercicio.id` são proibidos |
+
+O id do exercício não segue o ano depois de 2023 (2026=97, 2027=102). O mapa
 id→ano sai de `relations=exercicio` em registros recentes e do que o PPA anunciar. O conector
 não calcula o id a partir do ano.
 

@@ -823,7 +823,7 @@ _ESCOPO_CONHECIDO = {
     "contratos": ("orgao.id",),
     "fichas-despesa": ("orgao_id", "exercicio_id"),
 }
-# Regra atual sem texto de 500 no repositório. Permanece; o GET ainda confirma.
+# liquidacoes, pagamentos e reservas: a auditoria GET 02/12 confirma os dois filtros.
 _ESCOPO_MANTIDO = {
     "liquidacoes": ("orgao.id", "exercicio.id"),
     "pagamentos": ("orgao.id", "exercicio.id"),
