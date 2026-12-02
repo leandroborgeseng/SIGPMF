@@ -3,7 +3,7 @@ import base64
 import json
 import logging
 import re
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -15,6 +15,7 @@ from sqlalchemy import func, select
 from app.connectors.eddydata.cliente import (
     ClienteEddydata,
     ErroConfiguracao,
+    ErroEddydata,
     FalhaCredencial,
     OperacaoProibida,
     checa_operacao,
@@ -37,12 +38,13 @@ from app.connectors.eddydata.recursos import (
     COLUNAS_BRONZE,
     ESCOPO_OBRIGATORIO,
     IGNORADOS,
+    MOTIVO_SALDOS_ESTOQUE,
     RECURSOS_PERMITIDOS,
     RELATIONS,
     SEM_ESCOPO,
 )
 from app.models.camadas import Cidadao, RegistroBronze
-from app.models.controle import Agendamento, Execucao
+from app.models.controle import Agendamento, Execucao, Log
 from app.models.eddydata import (
     EddyContrato,
     EddyEmpenho,
@@ -915,6 +917,116 @@ def test_sem_escopo_nao_recebe_orgao_nem_exercicio(monkeypatch):
         for q in vistas:
             assert "orgao.id" not in q and "exercicio.id" not in q
             assert "orgao_id" not in q and "exercicio_id" not in q
+
+
+def test_saldos_estoque_nao_chama_a_api(monkeypatch, caplog):
+    caplog.set_level(logging.WARNING, logger="sigpmf.conector.eddydata")
+    token = _jwt({"id": 0, "iat": 1, "chave": _chave()})
+
+    def handler(request: httpx.Request):
+        raise AssertionError(request.url.path)
+
+    con = _conector(monkeypatch, token, handler, hoje=date(2026, 12, 2))
+    s = con.abrir()
+    try:
+        assert con.ler_pagina(s, "saldos-estoque", None, ("id",), None, 20) == []
+    finally:
+        s.close()
+    assert con.ler_amostra("saldos-estoque") == []
+    assert con.motivo_ignorado("saldos-estoque") == MOTIVO_SALDOS_ESTOQUE
+    assert MOTIVO_SALDOS_ESTOQUE in caplog.text
+    assert token not in caplog.text and "Authorization" not in caplog.text
+
+
+def test_outro_500_continua_erro(monkeypatch):
+    """createQueryBuilder em outro recurso não é pulado."""
+    token = _jwt({"id": 0, "iat": 1, "chave": _chave()})
+
+    def handler(request: httpx.Request):
+        if "/recursos/" in request.url.path:
+            return httpx.Response(500, json={"message": "createQueryBuilder is not a function"})
+        if "planos-plurianuais" in request.url.path:
+            return httpx.Response(200, json=_pagina([_base_descoberta()]))
+        return httpx.Response(200, json=_pagina([]))
+
+    con = _conector(monkeypatch, token, handler, hoje=date(2026, 12, 2))
+    s = con.abrir()
+    try:
+        with pytest.raises(ErroEddydata, match="500"):
+            con.ler_pagina(s, "recursos", None, ("id",), None, 5)
+    finally:
+        s.close()
+
+
+def _handler_carga(token_proibido: str):
+    chamadas = []
+
+    def handler(request: httpx.Request):
+        assert "saldos-estoque" not in request.url.path
+        assert token_proibido not in str(request.url)
+        chamadas.append(request.url.path)
+        if "planos-plurianuais" in request.url.path:
+            return httpx.Response(200, json=_pagina([_base_descoberta()]))
+        return httpx.Response(200, json=_pagina(
+            [{"id": 1, "codigo": "ZZ", "nome": "ZZTESTE", "descricao": "ZZTESTE"}]))
+
+    return chamadas, handler
+
+
+def test_amostra_registra_saldos_ignorado(db, monkeypatch, caplog):
+    monkeypatch.setenv("EDDYDATA_CARREGAR_ALMOX", "true")
+    caplog.set_level(logging.WARNING, logger="sigpmf.carga_conector")
+    from app.services import carga_conector as cc
+    assert "saldos-estoque" in cc.tabelas_do_conector("EDDYDATA")
+    monkeypatch.delenv("EDDYDATA_CARREGAR_ALMOX", raising=False)
+    assert "saldos-estoque" not in cc.tabelas_do_conector("EDDYDATA")
+    monkeypatch.setenv("EDDYDATA_CARREGAR_ALMOX", "true")
+    monkeypatch.setattr(cc.processamento, "reconstruir", lambda *a, **k: {"vinculos": 0})
+    monkeypatch.setattr(cc.visao, "reconstruir", lambda *a, **k: {"cidadaos": 0})
+    monkeypatch.setattr(cc, "tabelas_do_conector", lambda sistema: ["unidades", "saldos-estoque"])
+    token = _jwt({"id": 0, "iat": 1, "chave": _chave()})
+    chamadas, handler = _handler_carga(token)
+    con = _conector(monkeypatch, token, handler, hoje=date(2026, 12, 2))
+    ex = cc.executar_amostra(db, "zz@aion.local", "eddydata", leitor=con)
+    assert ex.status == "sucesso", ex.mensagem
+    assert MOTIVO_SALDOS_ESTOQUE in (ex.mensagem or "")
+    assert token not in (ex.mensagem or "") and token not in caplog.text
+    aviso = db.scalar(select(Log).where(Log.execucao_id == ex.id, Log.nivel == "WARN",
+                                         Log.mensagem == MOTIVO_SALDOS_ESTOQUE))
+    assert aviso is not None
+    assert not any("saldos-estoque" in p for p in chamadas)
+
+
+def test_carga_completa_registra_saldos_ignorado(db, monkeypatch, caplog):
+    caplog.set_level(logging.WARNING, logger="sigpmf.carga_completa")
+    from app.services import carga_completa as ccomp
+    monkeypatch.setattr(ccomp.cc, "tabelas_do_conector", lambda sistema: ["unidades", "saldos-estoque"])
+    monkeypatch.setattr(ccomp.recursos, "motivo_disco_cheio", lambda *a, **k: None)
+
+    def camadas(db, ex, *a, **k):
+        ex.status = "sucesso"
+        ex.mensagem = "Carga completa de Eddydata concluída"
+        ex.finalizado_em = datetime.now(UTC)
+        db.commit()
+
+    monkeypatch.setattr(ccomp, "_camadas", camadas)
+    token = _jwt({"id": 0, "iat": 1, "chave": _chave()})
+    chamadas, handler = _handler_carga(token)
+    con = _conector(monkeypatch, token, handler, hoje=date(2026, 12, 2))
+    ex = Execucao(tipo="carga_completa_conector", sistema="EDDYDATA", status="em_andamento",
+                  usuario="zz@aion.local", etapa="leitura", atualizado_em=datetime.now(UTC))
+    db.add(ex)
+    db.commit()
+    ccomp._executa(db, ex, "eddydata", "EDDYDATA", con)
+    db.refresh(ex)
+    assert ex.status == "sucesso", ex.mensagem
+    assert MOTIVO_SALDOS_ESTOQUE in (ex.mensagem or "")
+    assert ex.erro_classe != "tabela_vazia"
+    assert token not in (ex.mensagem or "") and token not in caplog.text
+    aviso = db.scalar(select(Log).where(Log.execucao_id == ex.id, Log.nivel == "WARN",
+                                         Log.mensagem == MOTIVO_SALDOS_ESTOQUE))
+    assert aviso is not None
+    assert not any("saldos-estoque" in p for p in chamadas)
 
 
 def test_sem_escopo_recusa_filtro_de_orgao_e_exercicio():

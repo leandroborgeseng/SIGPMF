@@ -114,6 +114,7 @@ class EddydataConnector:
         self.hoje = hoje or date.today()
         self.ultima_parcial = None
         self.avisos_esquema: list[str] = []
+        self.ignorados: list[str] = []
         self._cache: tuple[list[int], list[int], list[int]] | None = None
         self._inicio: int | None = None
 
@@ -136,6 +137,9 @@ class EddydataConnector:
         if nome not in COLUNAS_BRONZE:
             raise OperacaoProibida("recurso fora da allowlist")
         return nome
+
+    def motivo_ignorado(self, tabela: str) -> str | None:
+        return IGNORADOS.get(str(tabela).split(".")[-1])
 
     def _recusa_escopo_proibido(self, recurso: str, params: dict) -> None:
         if recurso not in SEM_ESCOPO:
@@ -277,6 +281,12 @@ class EddydataConnector:
     def ler_pagina(self, conn: _Sessao, tabela: str, politica, ordem, ultima: tuple | None, limite: int,
                    desde=None) -> list[dict]:
         recurso = self._checa_tabela(tabela)
+        motivo = IGNORADOS.get(recurso)
+        if motivo:
+            if motivo not in self.ignorados:
+                self.ignorados.append(motivo)
+            log.warning("EDDYDATA %s", motivo)
+            return []
         self._descobrir(conn)
         cur = conn.cursores.setdefault(recurso, _Cursor())
         extra = self._incremental(recurso, desde)

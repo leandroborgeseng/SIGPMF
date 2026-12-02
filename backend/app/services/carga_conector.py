@@ -9,6 +9,7 @@
   quando prata/ouro passavam do timeout). Status/etapa/sinal de vida em GET .../amostra/{id}.
 - Nenhum host, usuário ou senha em mensagem, log ou resposta.
 """
+import logging
 import threading
 from datetime import UTC, datetime
 
@@ -25,6 +26,8 @@ from app.ingestion.mapeamentos import MAPEAMENTOS, NOMES_SISTEMAS
 from app.models.controle import BaseCatalogo, Execucao, Log, Sistema, TabelaCatalogo
 from app.services.diagnostico import MSG_ORIGEM_VAZIA, ORIGEM_VAZIA, FalhaLeitura, linha_json
 from app.silver import processamento
+
+log = logging.getLogger("sigpmf.carga_conector")
 
 # id do conector na API -> sistema da política / mapeamento e banco de origem esperado (PB12)
 CONECTORES = {"saude": ("SAUDE", "Saude"), "cemiterio": ("CEMITERIO", "Cemiterio"), "iss": ("ISS", "ISS"),
@@ -68,6 +71,24 @@ class Conflito(RuntimeError):
 
 class SemMapeamento(RuntimeError):
     pass
+
+
+def recurso_ignorado(leitor, tabela: str) -> str | None:
+    """Motivo fixo para pular a leitura. None quando a tabela segue para a origem."""
+    fn = getattr(leitor, "motivo_ignorado", None)
+    if not callable(fn):
+        return None
+    motivo = fn(tabela)
+    if not isinstance(motivo, str) or not motivo.strip():
+        return None
+    return motivo
+
+
+def anexa_motivos(mensagem: str, motivos: list[str]) -> str:
+    extra = [m for m in motivos if m and m not in (mensagem or "")]
+    if not extra:
+        return mensagem or ""
+    return f"{(mensagem or '').rstrip()} {' '.join(extra)}".strip()
 
 
 def tabelas_do_conector(sistema: str) -> list[str]:
@@ -277,9 +298,18 @@ def executar_amostra(db: Session, usuario: str, conector: str, leitor=None, exec
         tot = {"lidos": 0, "novos": 0, "atualizados": 0, "ignorados": 0, "lotes": 0}
         try:
             lidas = {}
+            avisos: list[str] = []
             from app.services import subetapa as sub
             with sub.Pulso(ex.id):  # D1: sinal a cada 30 s mesmo com a origem lenta
                 for t in tabelas:  # tudo lido antes de gravar
+                    motivo = recurso_ignorado(leitor, t)
+                    if motivo:
+                        lidas[t] = []
+                        avisos.append(motivo)
+                        log.warning("%s", motivo)
+                        db.add(Log(execucao_id=ex.id, nivel="WARN", mensagem=motivo))
+                        tv.sinal_de_vida(ex.id)
+                        continue
                     try:
                         cols = pol.colunas_select(t)
                         lidas[t] = [linha_json(r, cols) for r in leitor.ler_amostra(t, politica=pol)]
@@ -287,7 +317,7 @@ def executar_amostra(db: Session, usuario: str, conector: str, leitor=None, exec
                     except Exception as exc:  # noqa: BLE001
                         raise FalhaLeitura(t, exc) from exc
             if not any(lidas.values()):  # 0 linhas: nunca "sem_novidades"
-                ex.status, ex.mensagem = ORIGEM_VAZIA, MSG_ORIGEM_VAZIA
+                ex.status, ex.mensagem = ORIGEM_VAZIA, anexa_motivos(MSG_ORIGEM_VAZIA, avisos)
                 ex.finalizado_em = datetime.now(UTC)
                 db.add(Log(execucao_id=ex.id, nivel="WARN", mensagem=MSG_ORIGEM_VAZIA))
                 db.commit()
@@ -318,8 +348,10 @@ def executar_amostra(db: Session, usuario: str, conector: str, leitor=None, exec
                 setattr(ex, k, v)
             ex.status = "sucesso" if (tot["novos"] or tot["atualizados"]) else "sem_novidades"
             ex.etapa = "concluida"
-            ex.mensagem = (f"banco={'fallback' if fallback else 'conector'} lidos={tot['lidos']} novos={tot['novos']} "
-                           f"atualizados={tot['atualizados']} ignorados={tot['ignorados']} silver={sres} gold={gres}")
+            ex.mensagem = anexa_motivos(
+                f"banco={'fallback' if fallback else 'conector'} lidos={tot['lidos']} novos={tot['novos']} "
+                f"atualizados={tot['atualizados']} ignorados={tot['ignorados']} silver={sres} gold={gres}",
+                avisos)
             ex.finalizado_em = datetime.now(UTC)
             parcial = getattr(leitor, "ultima_parcial", None)
             if parcial:  # teto de lotes da SIL: amostra de 1 lote com mais dados na origem (não é a base inteira)

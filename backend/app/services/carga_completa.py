@@ -749,6 +749,7 @@ def _executa(db: Session, ex: Execucao, conector: str, sistema: str, leitor) -> 
         abre_cursor(sistema, t, cp.ultima_chave)  # ordem antiga: recusa antes de abrir a origem
     conn = leitor.abrir()
     pulso = _pulso_leitura(ex.id)  # D1: sinal a cada 30 s mesmo com a origem lenta
+    puladas: list[tuple[str, str]] = []
     try:
         det = verificar_chaves(leitor, conn, sistema, pol, detalhe=True)  # repetida/NULL acima do limite: falha
         for t, cp in cps.items():
@@ -770,6 +771,15 @@ def _executa(db: Session, ex: Execucao, conector: str, sistema: str, leitor) -> 
         db.commit()
         for t, cp in cps.items():
             if cp.concluida:
+                continue
+            motivo = cc.recurso_ignorado(leitor, t)
+            if motivo:
+                puladas.append((t, motivo))
+                log.warning("%s", motivo)
+                db.add(Log(execucao_id=ex.id, nivel="WARN", mensagem=motivo))
+                cp.concluida = True
+                cp.atualizado_em = datetime.now(UTC)
+                db.commit()
                 continue
             m = MAPEAMENTOS[(sistema, t)]
             cols = pol.colunas_select(t)
@@ -823,20 +833,33 @@ def _executa(db: Session, ex: Execucao, conector: str, sistema: str, leitor) -> 
                     time.sleep(s.carga_pausa_ms / 1000)
         _fim_etapa(db, ex, "leitura", t_leitura, {"lidos": ex.lidos, "novos": ex.novos})
         # Tabela que fechou a carga completa com 0 linhas: WARN + código `tabela_vazia` (status continua sucesso)
-        avisa_tabelas_vazias(db, ex, sistema, cps)
+        avisa_tabelas_vazias(db, ex, sistema, cps, exceto={t for t, _m in puladas})
         db.commit()
     finally:
         pulso.__exit__(None, None, None)
         conn.close()
     _camadas(db, ex, conector, sistema)
+    _anexa_puladas(db, ex, puladas)
 
 
-def avisa_tabelas_vazias(db: Session, ex: Execucao, sistema: str, cps: dict) -> list[str]:
+def avisa_tabelas_vazias(db: Session, ex: Execucao, sistema: str, cps: dict,
+                         exceto: set[str] | None = None) -> list[str]:
     """Fim da leitura da carga COMPLETA (todas as fontes deste motor): tabela concluída com 0 linhas -> WARN e código
-    `tabela_vazia` na execução. O status final continua `sucesso`. Devolve as tabelas vazias."""
-    vazias = [t for t, c in cps.items() if c.concluida and not (c.posicao or 0)]
+    `tabela_vazia` na execução. O status final continua `sucesso`. Devolve as tabelas vazias.
+    `exceto` são recursos pulados de propósito (defeito da origem), que não são tabela vazia."""
+    fora = exceto or set()
+    vazias = [t for t, c in cps.items() if t not in fora and c.concluida and not (c.posicao or 0)]
     tabelas_vazias.registra(db, ex, sistema, vazias, nivel="WARN")
     return sorted(vazias)
+
+
+def _anexa_puladas(db: Session, ex: Execucao, puladas: list[tuple[str, str]]) -> None:
+    """O motivo do recurso pulado fica na mensagem da execução que terminou com sucesso."""
+    if not puladas or ex.status != "sucesso":
+        return
+    db.refresh(ex)
+    ex.mensagem = cc.anexa_motivos(ex.mensagem or "", [m for _t, m in puladas])
+    db.commit()
 
 
 def _inicio_etapa(db: Session, ex: Execucao, etapa: str, total: int | None) -> float:
@@ -1251,9 +1274,17 @@ def _executa_incremental(db: Session, ex: Execucao, conector: str, sistema: str,
     t_leitura = time.monotonic()
     conn = leitor.abrir()
     pulso = _pulso_leitura(ex.id)  # D1: sinal a cada 30 s mesmo com a origem lenta
+    puladas: list[tuple[str, str]] = []
     try:
         from app.services import carga_divida_cc as dcc
         for t in tabelas:
+            motivo = cc.recurso_ignorado(leitor, t)
+            if motivo:
+                puladas.append((t, motivo))
+                log.warning("%s", motivo)
+                db.add(Log(execucao_id=ex.id, nivel="WARN", mensagem=motivo))
+                db.commit()
+                continue
             m = MAPEAMENTOS[(sistema, t)]
             cols = pol.colunas_select(t)
             campo = m.get("campo_incremental")
@@ -1346,3 +1377,4 @@ def _executa_incremental(db: Session, ex: Execucao, conector: str, sistema: str,
         except Exception:  # noqa: BLE001 - a conexão já pode ter caído no 20047
             pass
     _camadas(db, ex, conector, sistema)
+    _anexa_puladas(db, ex, puladas)
