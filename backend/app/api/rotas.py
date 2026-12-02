@@ -32,6 +32,7 @@ from app.gold import visao
 from app.gold.visao import CAMPOS_DATA
 from app.identity.cpf import mascara, normaliza
 from app.identity.documento import mascara as mascara_documento
+from app.identity.sexo import dado_com_rotulo
 from app.models.camadas import (
     Cidadao,
     CidadaoSistemas,
@@ -955,9 +956,9 @@ def simulador(cid: str, req: Request, u: Usuario = Depends(usuario_atual), db: S
             "cns": _cns_mascarado(db, cid) if sec.ve("saude") else None, "ve_cadastro": sec.ve("identificacao"),
             "cpf_mascarado": not sec.sem_mascara, "sistemas": (c.sistemas or []) if sec.dominios is None else [],
             "dominios": [d for d in (c.dominios or []) if sec.ve(d)],
-            "dados": [{"dominio": d.dominio, "campo": d.campo,
-                       "valor": (normaliza_data_iso(d.valor) or d.valor) if d.campo in CAMPOS_DATA else d.valor, "fonte": d.sistema,
-                       "atualizado_em": d.fonte_atualizado_em} for d in dados],
+            "dados": [dado_com_rotulo({"dominio": d.dominio, "campo": d.campo,
+                                        "valor": (normaliza_data_iso(d.valor) or d.valor) if d.campo in CAMPOS_DATA else d.valor,
+                                        "fonte": d.sistema, "atualizado_em": d.fonte_atualizado_em}) for d in dados],
             # EN8: 2 linhas (o texto da Saúde vem com "\n"); origem_endereco só diz de qual bloco veio (geral/outro)
             "enderecos": [{"valor": e.logradouro, "linhas": (e.logradouro or "").split("\n") if e.logradouro else [],
                            "fonte": e.sistema, "atualizado_em": e.fonte_atualizado_em,

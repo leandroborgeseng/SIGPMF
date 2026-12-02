@@ -53,6 +53,8 @@ class TestVisualizarComo(unittest.TestCase):
             db.add(Identificador(cidadao_id=CID, tipo="cpf", valor=CPF))
             db.add(DadoGold(cidadao_id=CID, dominio="identificacao", campo="endereco", valor="Rua ZZTESTE, 100",
                             sistema="ZZTESTE", mais_recente=True))
+            db.add(DadoGold(cidadao_id=CID, dominio="identificacao", campo="sexo", valor="2",
+                            sistema="ZZTESTE", mais_recente=True))
             db.add(Lancamento(id=1, chave_origem="zzteste-1", exercicio=2026, tributo="IPTU", parcela=1,
                               cidadao_id=CID, valor=10, pago=False))
             db.commit()
@@ -151,6 +153,8 @@ class TestVisualizarComo(unittest.TestCase):
         self.assertEqual(cad.status_code, 200, cad.text)
         self.assertNotIn(CPF, cad.text)
         self.assertEqual(cad.json()["enderecos"][0]["valor"], "Rua ZZTESTE, 100")
+        self.assertEqual(cad.json()["sexo"]["valor"], "2")
+        self.assertEqual(cad.json()["sexo_rotulo"], "Feminino")
         vistas = self.auditoria("portal_visualizar_tela")
         self.assertEqual({v.detalhe["tela"] for v in vistas}, {"inicio", "cadastro"})
         for v in vistas:

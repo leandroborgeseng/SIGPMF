@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react'
+import { textoSexo } from '../sexoRotulo'
 
 type Campo = { valor: string | null; fonte: string | null; atualizado_em: string | null }
 type Endereco = Campo & { mais_recente?: boolean }
-export type CadastroFicha = { nome_mae: Campo; nome_pai: Campo; sexo: Campo; cns: string | null; enderecos: Endereco[] }
+export type CadastroFicha = { nome_mae: Campo; nome_pai: Campo; sexo: Campo; sexo_rotulo?: string | null; cns: string | null; enderecos: Endereco[] }
 type Imovel = { codi: string; inscricao: string | null; complemento: string | null; endereco?: string | null; desde?: string | null; ate?: string | null; ativo: boolean }
 type Lancamento = { exercicio: number; tributo: string | null; parcela: number | null; vencimento: string | null; valor: number | null; situacao: string }
 type Divida = { ano: number | null; saldo: number | null; em_aberto: boolean; origem: string | null }
@@ -31,7 +32,6 @@ export type FichaVista = {
   leituras: Record<string, Leitura>
 }
 
-const SEXO: Record<string, string> = { F: 'Feminino', M: 'Masculino' }
 const vazioCampo: Campo = { valor: null, fonte: null, atualizado_em: null }
 const moeda = (v: number | null | undefined) => v == null ? 'Valor a consultar' : new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v)
 const data = (v: string | null | undefined) => v ? new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo' }).format(new Date(v.length === 10 ? v + 'T12:00:00Z' : v)) : 'Não informado'
@@ -41,7 +41,8 @@ export const fichaDemonstracao: FichaVista = {
   cadastro: {
     nome_mae: { valor: 'Mãe de Demonstração', fonte: 'Cadastro municipal · exemplo', atualizado_em: '2026-11-20' },
     nome_pai: { valor: 'Pai de Demonstração', fonte: 'Cadastro municipal · exemplo', atualizado_em: '2026-11-20' },
-    sexo: { valor: 'F', fonte: 'Cadastro municipal · exemplo', atualizado_em: '2026-11-20' },
+    sexo: { valor: '2', fonte: 'Cadastro municipal · exemplo', atualizado_em: '2026-11-20' },
+    sexo_rotulo: 'Feminino',
     cns: '*** 0000 0000 ****',
     enderecos: [{ valor: 'Rua de Exemplo, 100 · Franca/SP', fonte: 'Cadastro municipal · exemplo', atualizado_em: '2026-11-20', mais_recente: true }],
   },
@@ -74,11 +75,8 @@ function miolo(leitura: Leitura | undefined, n: number, carregada: boolean | und
   return <p>Carregando…</p>
 }
 
-function valorCampo(campo: string, c: Campo | undefined) {
-  const v = c?.valor
-  if (!v) return 'Não informado'
-  if (campo === 'sexo') return SEXO[v.toUpperCase()] ?? v
-  return v
+function valorCampo(c: Campo | undefined) {
+  return c?.valor || 'Não informado'
 }
 
 export default function MinhaFicha({ vista }: { vista: FichaVista }) {
@@ -103,9 +101,9 @@ export default function MinhaFicha({ vista }: { vista: FichaVista }) {
       <Area id="area-cadastro" titulo="Cadastro">
         {l.cadastro === 'falha' ? <p>Não foi possível ler esta área agora.</p> : l.cadastro !== 'ok' || !cad ? <p>Carregando…</p> : (
           <dl>
-            <div><dt>Nome da mãe</dt><dd>{valorCampo('nome_mae', cad.nome_mae ?? vazioCampo)}</dd></div>
-            <div><dt>Nome do pai</dt><dd>{valorCampo('nome_pai', cad.nome_pai ?? vazioCampo)}</dd></div>
-            <div><dt>Sexo</dt><dd>{valorCampo('sexo', cad.sexo ?? vazioCampo)}</dd></div>
+            <div><dt>Nome da mãe</dt><dd>{valorCampo(cad.nome_mae ?? vazioCampo)}</dd></div>
+            <div><dt>Nome do pai</dt><dd>{valorCampo(cad.nome_pai ?? vazioCampo)}</dd></div>
+            <div><dt>Sexo</dt><dd>{textoSexo(cad.sexo_rotulo)}</dd></div>
             <div><dt>Cartão SUS</dt><dd>{cad.cns || 'Não informado'}</dd></div>
             <div><dt>Endereço</dt><dd>{enderecos.length ? enderecos.map((e, i) => <span key={i}>{e.valor || 'Não informado'}</span>) : 'Não informado'}</dd></div>
           </dl>

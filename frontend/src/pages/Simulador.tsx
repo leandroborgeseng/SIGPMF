@@ -10,6 +10,7 @@ import ArvoreGenealogica from '../ArvoreGenealogica'
 import OrigemDado, { nomeFonte } from '../OrigemDado'
 import { AcessosCidadao, CemiterioCidadao, EducacaoCidadao, estadoArea, ImpostosCidadao, LinhaDoTempoCidadao, MapaAreas, ResumoPortal, SaudeCidadao, useDadosFicha, type ItemMapa } from '../FichaPortal'
 import { reais } from '../ImpostosCidadao'
+import { textoSexo } from '../sexoRotulo'
 
 type Item = { cidadao_id: string; nome: string | null; cpf: string | null; sistemas: string[] | null }
 type Empresa = { documento: string; tipo_pessoa: string | null; nome: string | null; ccms: number[]; possui_debito: boolean | null; imoveis_ativos: number; fontes: string[] }
@@ -20,7 +21,7 @@ function ehBuscaDeEmpresa(texto: string): boolean {
   if (/^\d{11}$/.test(t)) return false  // CPF
   return /^[0-9A-Z]{12}\d{2}$/.test(t) || (/^[0-9A-Z]{8}$/.test(t) && /\d/.test(t)) || /^\d{1,9}$/.test(t)
 }
-type Dado = { dominio: string; campo: string; valor: string | null; fonte: string | null; atualizado_em: string | null }
+type Dado = { dominio: string; campo: string; valor: string | null; fonte: string | null; atualizado_em: string | null; rotulo?: string | null }
 type Ficha = { cidadao_id: string; nome: string | null; cpf: string | null; cns?: string | null; ve_cadastro?: boolean; sistemas: string[] | null; dados: Dado[] | null; enderecos: EnderecoFicha[] | null }
 type EnderecoFicha = { valor: string | null; linhas?: string[]; fonte: string | null; atualizado_em: string | null; mais_recente: boolean; origem_endereco?: string | null }
 
@@ -28,7 +29,6 @@ type EnderecoFicha = { valor: string | null; linhas?: string[]; fonte: string | 
 const CAMPOS_FIXOS: [string, string][] = [['nome', 'Nome'], ['data_nascimento', 'Data de nascimento'], ['sexo', 'Sexo'], ['nome_mae', 'Nome da mãe'], ['nome_pai', 'Nome do pai'], ['endereco', 'Endereço']]
 const FORA_DA_LISTA = new Set([...CAMPOS_FIXOS.map(([c]) => c), 'cadastro', 'falecido', 'data_obito'])
 const ROTULO_CAMPO: Record<string, string> = { folha_nominal: 'Folha nominal' }
-const SEXO: Record<string, string> = { F: 'Feminino', M: 'Masculino' }
 const MOTIVO_MIN = Number(import.meta.env.VITE_REVELAR_MOTIVO_MIN ?? 10)
 
 export default function Simulador() {
@@ -333,9 +333,12 @@ function DialogoRevelar({ id, fechar, aoRevelar }: { id: string; fechar: () => v
 
 /** UXO1/UXO6/EN8: valor em destaque; endereço em 2 linhas; sem dado, "Não informado na origem" em itálico. */
 function ValorCampo({ d }: { d: Dado }) {
+  if (d.campo === 'sexo') {
+    const texto = textoSexo(d.rotulo)
+    return <span className={texto === 'Não informado' ? 'campo-valor nao-informado' : 'campo-valor'}>{texto}</span>
+  }
   if (!d.valor) return <span className="campo-valor nao-informado">Não informado na origem</span>
   if (d.campo === 'data_nascimento' || d.campo === 'data_obito') return <span className="campo-valor">{dataBR(d.valor)}</span>
-  if (d.campo === 'sexo') return <span className="campo-valor">{SEXO[d.valor.toUpperCase()] ?? d.valor}</span>
   return <span className="campo-valor">{d.valor.split('\n').map((l, i) => <Linha key={i} texto={l} />)}</span>
 }
 

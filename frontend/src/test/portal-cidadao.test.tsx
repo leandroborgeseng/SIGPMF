@@ -62,6 +62,7 @@ describe('Portal público do cidadão', () => {
     fireEvent.click(screen.getByRole('button', { name: /Conhecer o portal/ }))
     fireEvent.click(screen.getAllByRole('button', { name: /Minha ficha/ })[0])
     expect(await screen.findByRole('heading', { name: 'Cadastro' })).toBeVisible()
+    expect(screen.getByText('Sexo').closest('div')).toHaveTextContent('Feminino')
     expect(screen.getAllByText('Rua de Exemplo, 100 · Franca/SP').length).toBeGreaterThan(0)
     expect(screen.getByText(/Posse atual/)).toBeVisible()
     expect(screen.getByText(/IPTU — imóvel EXEMPLO-001/)).toBeVisible()
@@ -83,7 +84,7 @@ describe('Portal público do cidadão', () => {
     vi.stubGlobal('fetch', vi.fn(async (path: string, options?: RequestInit) => {
       pedidos.push({ path, options })
       if (path.endsWith('/config')) return { ok: true, json: async () => ({ identificacao_disponivel: false, emissao_disponivel: false }) }
-      if (path.endsWith('/me/cadastro')) return { ok: true, json: async () => ({ nome_mae: { valor: 'Mae ZZTESTE', fonte: 'ZZTESTE', atualizado_em: null }, nome_pai: { valor: null, fonte: null, atualizado_em: null }, sexo: { valor: 'F', fonte: 'ZZTESTE', atualizado_em: null }, cns: '*** 0011 1111 ****', enderecos: [{ valor: 'Rua de Teste ZZTESTE, 80', fonte: 'ZZTESTE', atualizado_em: null }] }) }
+      if (path.endsWith('/me/cadastro')) return { ok: true, json: async () => ({ nome_mae: { valor: 'Mae ZZTESTE', fonte: 'ZZTESTE', atualizado_em: null }, nome_pai: { valor: null, fonte: null, atualizado_em: null }, sexo: { valor: '1', fonte: 'ZZTESTE', atualizado_em: null }, sexo_rotulo: 'Masculino', cns: '*** 0011 1111 ****', enderecos: [{ valor: 'Rua de Teste ZZTESTE, 80', fonte: 'ZZTESTE', atualizado_em: null }] }) }
       if (path.endsWith('/me/tributario')) return { ok: true, json: async () => ({ totais: { imoveis: 1, em_aberto: 150, divida_ativa: 80, inscricoes_divida: 1, lancamentos: 1 }, imoveis: [{ codi: 'ZZTESTE801', inscricao: 'ZZ-801', complemento: 'Rua Ficticia ZZTESTE, 100', endereco: 'Rua Ficticia ZZTESTE, 100', ativo: true }], lancamentos: [{ exercicio: 2026, tributo: 'IPTU', parcela: 1, vencimento: '2026-01-10', valor: 150, situacao: 'vencido' }], dividas: [{ ano: 2024, saldo: 80, em_aberto: true, origem: 'Imóvel ZZ-801' }], empresas: [] }) }
       if (path.endsWith('/me/saude')) return { ok: true, json: async () => ({ totais: { atendimentos: 0, vacinas: 0 }, proximos: [], atendimentos: [], vacinas: [] }) }
       if (path.endsWith('/me/educacao')) return { ok: true, json: async () => ({ matriculas: [] }) }
@@ -104,6 +105,9 @@ describe('Portal público do cidadão', () => {
     expect(cartao.textContent).not.toContain('zzteste-parente')
     expect(cartao.textContent?.toLowerCase()).not.toContain('imóv')
     expect(screen.getByText('Rua de Teste ZZTESTE, 80')).toBeVisible()
+    const sexo = screen.getByText('Sexo').closest('div')
+    expect(sexo).toHaveTextContent('Masculino')
+    expect(sexo).not.toHaveTextContent('1')
     expect(screen.getByText(/Posse atual/)).toBeVisible()
     expect(screen.getByText('Nenhuma vacina registrada para você.')).toBeVisible()
     expect(screen.getByText('Nenhuma matrícula na rede municipal para você.')).toBeVisible()
