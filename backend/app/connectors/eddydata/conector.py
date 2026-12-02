@@ -35,9 +35,13 @@ from app.connectors.eddydata.recursos import (
     COLUNAS_BRONZE,
     COLUNAS_ESPERADAS,
     ESCOPO_OBRIGATORIO,
+    IGNORADOS,
     RECURSOS_APOIO,
     RELATIONS,
+    SEM_ESCOPO,
 )
+
+_PROIBIDO_SEM_ESCOPO = ("orgao.id", "exercicio.id", "orgao_id", "exercicio_id")
 
 log = logging.getLogger("sigpmf.conector.eddydata")
 
@@ -62,8 +66,8 @@ class _Cursor:
 
 
 class _Sessao:
-    def __init__(self, cliente: ClienteEddydata, hoje: date, atras: int):
-        self.cliente, self.hoje, self.atras = cliente, hoje, atras
+    def __init__(self, cliente: ClienteEddydata, hoje: date, atras: int, frente: int):
+        self.cliente, self.hoje, self.atras, self.frente = cliente, hoje, atras, frente
         self.ppas: list[int] = []
         self.orgaos: list[int] = []
         self.exercicios: list[int] = []
@@ -110,6 +114,7 @@ class EddydataConnector:
         self.hoje = hoje or date.today()
         self.ultima_parcial = None
         self.avisos_esquema: list[str] = []
+        self.ignorados: list[str] = []
         self._cache: tuple[list[int], list[int], list[int]] | None = None
         self._inicio: int | None = None
 
@@ -121,7 +126,7 @@ class EddydataConnector:
             raise EddydataDesabilitado(self.config.motivo_desligado())
         s = _Sessao(ClienteEddydata(self.config, transport=self.transporte, relogio=self.relogio,
                                     dormir=self.dormir, relogio_epoch=self.relogio_epoch),
-                    self.hoje, self.config.exercicios_atras)
+                    self.hoje, self.config.exercicios_atras, self.config.exercicios_frente)
         if self._cache is not None:
             s.ppas, s.orgaos, s.exercicios = self._cache
             s.inicio, s.pronto = self._inicio, True
@@ -133,17 +138,33 @@ class EddydataConnector:
             raise OperacaoProibida("recurso fora da allowlist")
         return nome
 
+    def motivo_ignorado(self, tabela: str) -> str | None:
+        return IGNORADOS.get(str(tabela).split(".")[-1])
+
+    def _recusa_escopo_proibido(self, recurso: str, params: dict) -> None:
+        if recurso not in SEM_ESCOPO:
+            return
+        if any(k in params for k in _PROIBIDO_SEM_ESCOPO):
+            raise OperacaoProibida("escopo proibido neste recurso")
+
     def _escopos(self, conn: _Sessao, recurso: str) -> list[dict]:
+        if recurso in IGNORADOS:
+            return []
         if recurso in _FILHOS:
             pai, chave = _FILHOS[recurso]
             return [{chave: i} for i in self._coletar_ids(conn, pai)]
+        if recurso in SEM_ESCOPO:
+            return [{}]
         obr = ESCOPO_OBRIGATORIO.get(recurso)
         if not obr:
-            return [{}]
+            raise ErroConfiguracao("recurso sem classificação de escopo")
         if obr == ("ppa.id",):
             pares = [{"ppa.id": str(i)} for i in conn.ppas]
         elif obr == ("orgao.id",):
             pares = [{"orgao.id": str(o)} for o in conn.orgaos]
+        elif obr == ("exercicio.id",):
+            # receitas: orgao.id quebra a chamada. Só o exercício.
+            pares = [{"exercicio.id": str(e)} for e in conn.exercicios]
         elif "orgao_id" in obr:
             pares = [{"orgao_id": str(o), "exercicio_id": str(e)}
                      for o in conn.orgaos for e in conn.exercicios]
@@ -198,6 +219,7 @@ class EddydataConnector:
         """Página 1 em diante. 0 e 1 devolvem os mesmos itens, então 0 não é pedida."""
         if pagina is None or pagina < 1:
             pagina = 1
+        self._recusa_escopo_proibido(recurso, params)
         conn.inicio = self._inicio = 1
         cli = conn.cliente
         corpo = cli.get(cli.caminho_lista(recurso, pagina, limite), params)
@@ -249,7 +271,8 @@ class EddydataConnector:
         self._amostra_exercicios(conn, achados)
         conn.ppas = sorted(achados.ppas)
         conn.orgaos = sorted(achados.orgaos)
-        conn.exercicios = exercicios_no_intervalo(achados.exercicios, conn.hoje, conn.atras)
+        conn.exercicios = exercicios_no_intervalo(
+            achados.exercicios, conn.hoje, conn.atras, conn.frente)
         conn.pronto = True
         self._cache = (conn.ppas, conn.orgaos, conn.exercicios)
         log.info("EDDYDATA escopo ppas=%d orgaos=%d exercicios=%d", len(conn.ppas), len(conn.orgaos),
@@ -258,6 +281,12 @@ class EddydataConnector:
     def ler_pagina(self, conn: _Sessao, tabela: str, politica, ordem, ultima: tuple | None, limite: int,
                    desde=None) -> list[dict]:
         recurso = self._checa_tabela(tabela)
+        motivo = IGNORADOS.get(recurso)
+        if motivo:
+            if motivo not in self.ignorados:
+                self.ignorados.append(motivo)
+            log.warning("EDDYDATA %s", motivo)
+            return []
         self._descobrir(conn)
         cur = conn.cursores.setdefault(recurso, _Cursor())
         extra = self._incremental(recurso, desde)

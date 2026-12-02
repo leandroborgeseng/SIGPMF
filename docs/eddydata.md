@@ -26,7 +26,8 @@ estudo da mesma data, fora deste repositório, e só entra com `EDDYDATA_USAR_HO
 | `EDDYDATA_BASE_URL_HOMOLOG` / `EDDYDATA_SUBDOMINIO_HOMOLOG` | Par da homologação. Sem fallback. |
 | `EDDYDATA_REQ_POR_S` | Padrão 2. |
 | `EDDYDATA_LIMITE_PAGINA` | Padrão 200, teto 1000. |
-| `EDDYDATA_EXERCICIOS_ATRAS` | Padrão 1: ano corrente e o anterior. |
+| `EDDYDATA_EXERCICIOS_ATRAS` | Padrão 1: quantos anos anteriores ao corrente entram na janela. |
+| `EDDYDATA_EXERCICIOS_FRENTE` | Padrão 1: quantos anos seguintes ao corrente entram na janela. |
 | `EDDYDATA_CARREGAR_ALMOX` | `true` inclui estoque na carga. Fora isso, o estoque só está na allowlist. |
 
 ## Autenticação e página
@@ -40,11 +41,32 @@ pedida. A parada usa `last`, `totalPages` e o tamanho real de `content`. `number
 é o total geral, não o tamanho da página. Lista pura também é aceita. `GET /{id}` não entra
 na carga. `estrutura-entidade` alimenta o aviso de coluna sumida.
 
-Um 500 com “Condições obrigatórias não satisfeitas” não repete. O texto cita o filtro, na
-grafia da API: `contratos` exige `orgao.id`; `empenhos` exige `orgao.id` e `exercicio.id`;
-`fichas-despesa` exige `orgao_id` e `exercicio_id`. O id do exercício não segue o ano depois
-de 2023 (2026=97, 2027=102). O mapa id→ano sai de `relations=exercicio` em registros recentes
-e do que o PPA anunciar. O conector não calcula o id a partir do ano.
+Um 500 com “Condições obrigatórias não satisfeitas” não repete. Outro 500 continua erro.
+`saldos-estoque` é a exceção: a auditoria GET 02/12 viu 500 `createQueryBuilder` em toda
+variante, defeito da API. Com o almox ligado, a amostra e a carga completa pulam esse
+recurso, gravam o motivo na execução e seguem. Sem o almox, ele nem entra na carga.
+
+Filtros confirmados pela auditoria GET 02/12. A grafia é a da API.
+
+| Recurso | Filtro |
+| --- | --- |
+| `unidades`, `programas`, `acoes` | `ppa.id`, dos planos e períodos que a descoberta já lê |
+| `departamentos`, `setores`, `contratos`, `convenios`, `licitacoes` | `orgao.id` |
+| `empenhos`, `liquidacoes`, `pagamentos`, `rcms` | `orgao.id` e `exercicio.id` |
+| `reservas-dotacao` | `orgao.id` e `exercicio.id` (a janela de exercício) |
+| `fichas-despesa`, `fichas-receita` | `orgao_id` e `exercicio_id` |
+| `receitas` | só `exercicio.id` |
+| `reserva-dotacao-itens` | `reserva.id` |
+| `reserva-dotacao-estornos` | `reserva_item.id` |
+| `recursos`, `contrato-aditamentos`, `contrato-fiscais`, `favorecidos`, `emenda-parlamentars`, `posicoes-estoque`, `planos-plurianuais`, `ppa-periodos` | sem filtro; `orgao.id` e `exercicio.id` são proibidos |
+
+O id do exercício não segue o ano depois de 2023 (2026=97, 2027=102). O mapa
+id→ano sai de `relations=exercicio` em registros recentes e do que o PPA anunciar. O conector
+não calcula o id a partir do ano.
+
+Com os padrões de `EDDYDATA_EXERCICIOS_ATRAS` e `EDDYDATA_EXERCICIOS_FRENTE`, a janela de
+exercício é o ano corrente, um para trás e um para frente. Em 2026 isso é 2025–2027: o
+exercício de 2027 entra na descoberta quando a API anuncia o ano. O id continua o da API.
 
 Consulta só com igualdade e `$in` (e os `$op` de faixa, como `$ge`). `like` e `ilike`
 devolvem zero e são recusados antes da rede. CNPJ entra em `cpf_cnpj` só com 14 dígitos.

@@ -23,15 +23,50 @@ SEGMENTOS_PROIBIDOS = (
 
 # Grafia conferida no 500 de produção (01/12): fichas pedem underscore;
 # empenho e contrato pedem ponto. Não inverter.
+# departamentos e setores: GET de 02/12 sem filtro devolve 500 citando orgao.id.
+# O laço é o mesmo de contratos: um par por órgão descoberto.
+# programas e acoes: auditoria GET 02/12. O ppa.id sai dos planos e períodos
+# que a descoberta já lê. Não há id fixo.
 ESCOPO_OBRIGATORIO = {
     "unidades": ("ppa.id",),
+    "departamentos": ("orgao.id",),
+    "setores": ("orgao.id",),
+    "programas": ("ppa.id",),
+    "acoes": ("ppa.id",),
     "empenhos": ("orgao.id", "exercicio.id"),
     "liquidacoes": ("orgao.id", "exercicio.id"),
     "pagamentos": ("orgao.id", "exercicio.id"),
     "contratos": ("orgao.id",),
+    "convenios": ("orgao.id",),
+    "licitacoes": ("orgao.id",),
+    "rcms": ("orgao.id", "exercicio.id"),
     "fichas-despesa": ("orgao_id", "exercicio_id"),
+    "fichas-receita": ("orgao_id", "exercicio_id"),
+    "receitas": ("exercicio.id",),
     "reservas-dotacao": ("orgao.id", "exercicio.id"),
 }
+
+# Auditoria GET 02/12: respondem sem filtro. orgao.id e exercicio.id quebram
+# vários destes. O conector recusa os dois, nas duas grafias.
+SEM_ESCOPO = frozenset({
+    "recursos",
+    "contrato-aditamentos",
+    "contrato-fiscais",
+    "favorecidos",
+    "emenda-parlamentars",
+    "posicoes-estoque",
+    "planos-plurianuais",
+    "ppa-periodos",
+})
+
+# saldos-estoque: 500 createQueryBuilder em toda variante. Defeito da API,
+# não falta de filtro. Fora da carga padrão enquanto o almox está desligado;
+# com o almox ligado, a carga pula o recurso.
+MOTIVO_SALDOS_ESTOQUE = (
+    "saldos-estoque ignorado: a API responde 500 createQueryBuilder "
+    "(defeito da origem, auditoria GET 02/12)"
+)
+IGNORADOS = {"saldos-estoque": MOTIVO_SALDOS_ESTOQUE}
 
 # Campo de data real, quando a estrutura ou a consulta de 01/12 confirmou.
 # Sem campo, a carga do exercício configurado é cheia.
