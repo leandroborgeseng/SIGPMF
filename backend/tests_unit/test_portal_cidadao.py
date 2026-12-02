@@ -237,6 +237,8 @@ class TestFichaPortal(unittest.TestCase):
             db.add(Cidadao(cidadao_id=self.CID, nome="Pessoa ZZTESTE Oitocentos", data_nascimento=date(1980, 8, 1), falecido=False))
             db.add(Cidadao(cidadao_id=self.OUTRO, nome="Outra Pessoa ZZTESTE", data_nascimento=date(1970, 1, 1), falecido=False))
             db.add(Cidadao(cidadao_id=self.PARENTE, nome="Parente ZZTESTE", data_nascimento=date(1955, 3, 3), falecido=False))
+            db.add(DadoGold(cidadao_id=self.PARENTE, dominio="identificacao", campo="sexo", valor="2",
+                            sistema="ZZTESTE", mais_recente=True))
             db.add(Identificador(cidadao_id=self.CID, tipo="cpf", valor=self.CPF))
             db.add(Identificador(cidadao_id=self.CID, tipo="cns", valor="898001111111111"))
             db.add(Identificador(cidadao_id=self.OUTRO, tipo="cpf", valor=self.CPF_OUTRO))

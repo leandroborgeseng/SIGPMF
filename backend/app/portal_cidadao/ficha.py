@@ -12,6 +12,7 @@ from datetime import date, datetime
 from sqlalchemy import Boolean, Column, DateTime, Integer, MetaData, String, Table, and_, func, or_, select, text
 from sqlalchemy.orm import Session
 
+from app.genealogia.rotulos import classe_local, compor, lado_linha, rotulo, sexo_codigo
 from app.identity.cns import mascara as mascara_cns
 from app.identity.nome import mascara_nome, mascara_texto
 from app.models.camadas import (
@@ -54,7 +55,6 @@ ESTADO = Table(
 )
 
 _CAMPOS_CADASTRO = ("nome_mae", "nome_pai", "sexo")
-_INVERSO = {"mãe": "filho ou filha", "pai": "filho ou filha", "mãe/pai": "filho ou filha", "responsável": "dependente"}
 _CHAVES_FONTE = ("vacinas", "consultas", "agendamentos", "imoveis", "lancamentos", "dividas", "empresas", "educacao", "cemiterio")
 
 
@@ -249,17 +249,44 @@ def linha(db: Session, cid: str, limite: int = 50, antes: str | None = None) -> 
     return {"eventos": eventos}
 
 
-def _vinculo(eu: str, origem: str, sentido: str, parentesco: str) -> str:
-    p = (parentesco or "").strip() or "parente"
-    if origem == eu:
-        return p
-    if sentido == "ascendente":
-        return _INVERSO.get(p, "descendente")
-    if sentido == "conjuge":
-        return p
-    if sentido == "descendente":
-        return "ascendente" if p in _INVERSO else p
-    return p
+def _vinculo(eu: str, origem: str, sentido: str, parentesco: str, *, destino: str | None = None,
+            papel_anterior: str = "ego", sexo: str | None = None, lado: str | None = None,
+            via: str | None = None) -> str:
+    """Rótulo da outra ponta em relação à pessoa central, pelo papel acumulado no caminho.
+
+    `eu` é a pessoa já conhecida (a central no primeiro salto, o intermediário no segundo).
+    O sexo é o da pessoa rotulada, já normalizado ou ainda no código do cadastro.
+    """
+    outra = destino if destino is not None else ("" if origem == eu else eu)
+    classe = classe_local(eu, origem, outra, sentido, parentesco)
+    tipo = compor(papel_anterior, classe)
+    sx = sexo if sexo in ("M", "F") else sexo_codigo(sexo)
+    return rotulo(tipo, sx, lado=lado, via=via)
+
+
+def _mapa_sexo(db: Session, ids: set[str]) -> dict[str, str | None]:
+    if not ids:
+        return {}
+    from app.models.camadas import DadoGold
+    linhas = db.execute(select(DadoGold.cidadao_id, DadoGold.valor).where(
+        DadoGold.cidadao_id.in_(ids), DadoGold.campo == "sexo", DadoGold.mais_recente.is_(True))).all()
+    saida: dict[str, str | None] = {}
+    for cid, valor in linhas:
+        codigo = sexo_codigo(valor)
+        if cid not in saida or codigo is not None:
+            saida[cid] = codigo
+    return saida
+
+
+def _nomes_cidadaos(db: Session, ids: set[str]) -> dict[str, str]:
+    from app.models.camadas import Cidadao
+    if not ids:
+        return {}
+    linhas = db.execute(select(Cidadao.cidadao_id, Cidadao.nome).where(Cidadao.cidadao_id.in_(ids))).all()
+    saida = {i: "Nome não informado" for i in ids}
+    for cid, nome in linhas:
+        saida[cid] = (nome or "").strip() or "Nome não informado"
+    return saida
 
 
 def _nome(db: Session, cid: str) -> str:
@@ -277,16 +304,20 @@ def _genealogia(db: Session, cid: str) -> dict:
     geracao = int(row.geracao)
     vistos = {cid}
     fronteira = [cid]
-    parentes: list[dict] = []
+    papeis = {cid: "ego"}
+    # parentesco da aresta que ligou cada pessoa a quem veio antes (serve para paterno/materno)
+    chegada: dict[str, str] = {}
+    achados: list[tuple[str, str, str, str, str, str, str]] = []
     for _nivel in range(2):
-        if not fronteira or len(parentes) >= 80:
+        if not fronteira or len(achados) >= 80:
             break
         cond = and_(
             ARESTAS.c.geracao == geracao,
             or_(ARESTAS.c.ativo.is_(True), ARESTAS.c.ativo.is_(None)),
             or_(ARESTAS.c.origem.in_(fronteira), ARESTAS.c.destino.in_(fronteira)),
         )
-        linhas = db.execute(select(ARESTAS.c.origem, ARESTAS.c.destino, ARESTAS.c.sentido, ARESTAS.c.parentesco).where(cond)).all()
+        linhas = db.execute(select(
+            ARESTAS.c.origem, ARESTAS.c.destino, ARESTAS.c.sentido, ARESTAS.c.parentesco).where(cond)).all()
         proxima: list[str] = []
         marca = set(fronteira)
         for origem, destino, sentido, parentesco in linhas:
@@ -296,15 +327,31 @@ def _genealogia(db: Session, cid: str) -> dict:
                 outro, conhecido = origem, destino
             else:
                 continue
+            classe = classe_local(conhecido, origem, destino, sentido or "", parentesco or "")
+            tipo = compor(papeis.get(conhecido, "outro"), classe)
             vistos.add(outro)
+            papeis[outro] = tipo
+            chegada[outro] = parentesco or ""
             proxima.append(outro)
-            parentes.append({"nome": _nome(db, outro),
-                             "parentesco": _vinculo(conhecido, origem, sentido or "", parentesco or "")})
-            if len(parentes) >= 80:
+            achados.append((outro, conhecido, tipo, origem, destino, sentido or "", parentesco or ""))
+            if len(achados) >= 80:
                 break
         fronteira = proxima
-    if not parentes:
+    if not achados:
         return {"estado": "vazio", "parentes": []}
+    ids = {item[0] for item in achados} | {item[1] for item in achados}
+    sexos = _salvo(db, lambda: _mapa_sexo(db, ids), {})
+    nomes = _salvo(db, lambda: _nomes_cidadaos(db, ids | {cid}), {})
+    parentes: list[dict] = []
+    for outro, conhecido, tipo, origem, destino, sentido, parentesco in achados:
+        lado = lado_linha(sexos.get(conhecido), chegada.get(conhecido)) if tipo == "avo" else None
+        via = nomes.get(conhecido) if conhecido != cid else None
+        parentes.append({
+            "nome": nomes.get(outro) or _nome(db, outro),
+            "parentesco": _vinculo(conhecido, origem, sentido, parentesco, destino=destino,
+                                   papel_anterior=papeis.get(conhecido, "ego"), sexo=sexos.get(outro),
+                                   lado=lado, via=via),
+        })
     return {"estado": "ok", "parentes": parentes}
 
 

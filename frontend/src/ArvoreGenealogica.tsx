@@ -11,7 +11,7 @@ type Aresta = {
   base: string; forca: string; parentesco: string; confianca: number; criterio: string
   fonte_atualizado_em: string | null; provavel: boolean
 }
-type Parente = { nivel: number; via: string | null; pessoa: PessoaNo; arestas: Aresta[] }
+type Parente = { nivel: number; via: string | null; relacao?: string; pessoa: PessoaNo; arestas: Aresta[] }
 type Arvore = {
   foco: PessoaNo; ascendentes: Parente[]; descendentes: Parente[]; laterais: Parente[]
   provedores: { codigo: string; disponivel: boolean; motivo: string | null }[]
@@ -63,7 +63,7 @@ function Cartao({ item }: { item: Parente }) {
         {(item.arestas ?? []).map((a, i) => (
           <li key={`${a.base}-${a.parentesco}-${i}`}>
             <Selo a={a} />
-            <span>{a.parentesco}</span>
+            <span>{item.relacao || a.parentesco}</span>
             <OrigemDado fonte={a.base} atualizadoEm={a.fonte_atualizado_em} />
             {a.provavel && <span className="arvore-criterio">{a.criterio}</span>}
           </li>

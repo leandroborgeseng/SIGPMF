@@ -10,9 +10,11 @@ from app.genealogia.confianca import CRITERIO_FRACO
 from app.genealogia.indice import Indice
 from app.genealogia.leitura import ArvoreIndisponivel, Vizinhanca, carregar, eh_timeout
 from app.genealogia.provedores import REGISTRO, Aresta
+from app.genealogia.rotulos import atribuir_relacoes, sexo_codigo
 from app.identity.cpf import mascara
 from app.models.camadas import (
     Cidadao,
+    DadoGold,
     EmpresaSil,
     ImovelPossuidor,
     Vinculo,
@@ -190,10 +192,65 @@ def _aresta_api(a: Aresta) -> dict:
             "provavel": a.forca == "fraco"}
 
 
-def _lado(indice, itens, indicadores, nomes) -> list[dict]:
+def _agrupa(pares: list[tuple[str, Aresta]]) -> list[tuple[str, list[Aresta]]]:
+    por: dict[str, list[Aresta]] = {}
+    for prox, aresta in pares:
+        por.setdefault(prox, []).append(aresta)
+    return list(por.items())
+
+
+def _acrescenta_colaterais(arv: dict) -> None:
+    """Irmão ou irmã (outro filho do genitor) e cônjuge ou ex (outro genitor de um filho)."""
+    foco = arv["foco"]
+    arestas = arv["arestas"]
+    vistos = {foco}
+    for _nivel, chave, _via, _hops in arv["ascendentes"] + arv["descendentes"] + arv["laterais"]:
+        vistos.add(chave)
+    pais = [chave for nivel, chave, _via, _hops in arv["ascendentes"] if nivel == 1]
+    filhos = [chave for nivel, chave, _via, _hops in arv["descendentes"] if nivel == 1]
+    for pai in pais:
+        for prox, hops in _agrupa(_desce(pai, arestas)):
+            if prox in vistos:
+                continue
+            vistos.add(prox)
+            arv["laterais"].append((0, prox, pai, hops))
+    bloqueados = set(pais) | {foco}
+    for filho in filhos:
+        for prox, hops in _agrupa(_sobe(filho, arestas)):
+            if prox in bloqueados or prox in vistos:
+                continue
+            vistos.add(prox)
+            arv["laterais"].append((0, prox, filho, hops))
+
+
+def _sexos(db: Session, indice: Indice, chaves: list[str]) -> dict[str, str | None]:
+    por_cid: dict[str, str] = {}
+    for chave in chaves:
+        cid = indice.no(chave).cidadao_id
+        if cid:
+            por_cid[cid] = chave
+    if not por_cid:
+        return {}
+    linhas = db.execute(select(DadoGold.cidadao_id, DadoGold.valor).where(
+        DadoGold.cidadao_id.in_(list(por_cid)), DadoGold.campo == "sexo", DadoGold.mais_recente.is_(True))).all()
+    saida: dict[str, str | None] = {}
+    for cid, valor in linhas:
+        chave = por_cid.get(cid)
+        if chave is None:
+            continue
+        codigo = sexo_codigo(valor)
+        if chave not in saida or codigo is not None:
+            saida[chave] = codigo
+    return saida
+
+
+def _lado(indice, itens, indicadores, nomes, relacoes=None) -> list[dict]:
     saida = []
+    relacoes = relacoes or {}
     for nivel, chave, via, hops in itens:
-        saida.append({"nivel": nivel, "via": nomes.get(via) if via else None, "pessoa": _pessoa(indice, chave, indicadores),
+        saida.append({"nivel": nivel, "via": nomes.get(via) if via else None,
+                      "relacao": relacoes.get(chave) or "parente",
+                      "pessoa": _pessoa(indice, chave, indicadores),
                       "arestas": [_aresta_api(a) for a in hops]})
     return saida
 
@@ -230,8 +287,10 @@ def montar(db: Session, cidadao_id: str) -> dict:
             provedores.append({"codigo": p.codigo, "disponivel": ok, "motivo": None if ok else p.motivo()})
         foco = indice.por_cid[cidadao_id]
         arv = arvore_de(foco, indice, brutas)
+        _acrescenta_colaterais(arv)
         chaves = [arv["foco"]] + [c for _n, c, _v, _h in arv["ascendentes"] + arv["descendentes"] + arv["laterais"]]
         ind = _indicadores(db, indice, chaves)
+        sexos = _sexos(db, indice, chaves)
     except ArvoreIndisponivel:
         raise
     except Exception as exc:
@@ -240,10 +299,11 @@ def montar(db: Session, cidadao_id: str) -> dict:
             from app.genealogia.leitura import MENSAGENS
             raise ArvoreIndisponivel("timeout", MENSAGENS["timeout"]) from exc
         raise
-    nomes = {c: indice.no(c).nome for _n, c, _v, _h in arv["ascendentes"] + arv["descendentes"]}
+    nomes = {c: indice.no(c).nome for c in chaves}
+    relacoes = atribuir_relacoes(arv["foco"], arv["ascendentes"], arv["descendentes"], arv["laterais"], sexos, nomes)
     return {"foco": _pessoa(indice, arv["foco"], ind),
-            "ascendentes": _lado(indice, arv["ascendentes"], ind, nomes),
-            "descendentes": _lado(indice, arv["descendentes"], ind, nomes),
-            "laterais": _lado(indice, arv["laterais"], ind, nomes),
+            "ascendentes": _lado(indice, arv["ascendentes"], ind, nomes, relacoes),
+            "descendentes": _lado(indice, arv["descendentes"], ind, nomes, relacoes),
+            "laterais": _lado(indice, arv["laterais"], ind, nomes, relacoes),
             "provedores": provedores, "criterio_vinculo_fraco": CRITERIO_FRACO,
             "isento_k_anonimato": True}

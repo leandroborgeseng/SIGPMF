@@ -26,16 +26,16 @@ const pessoa = (nome: string, id: string, extra: Record<string, unknown> = {}) =
 const arvore = {
   foco: pessoa('Ego Caio Ficticio', 'ego'),
   ascendentes: [
-    { nivel: 1, via: null, pessoa: pessoa('Mae Rosa Ficticia', 'mae', { empresa: { tem: true, fontes: ['ISS'], ficha: '/simulador?cid=mae#area-empresas' } }),
+    { nivel: 1, via: null, relacao: 'mãe', pessoa: pessoa('Mae Rosa Ficticia', 'mae', { empresa: { tem: true, fontes: ['ISS'], ficha: '/simulador?cid=mae#area-empresas' } }),
       arestas: [{ base: 'SENIOR', forca: 'forte', parentesco: 'mãe', confianca: 1, criterio: 'r036dep', fonte_atualizado_em: '2026-11-01T15:00:00Z', provavel: false },
         { base: 'EDUCACAO', forca: 'forte', parentesco: 'mãe', confianca: 1, criterio: 'pes_idFiliacaoMae', fonte_atualizado_em: '2026-11-01T15:00:00Z', provavel: false }] },
-    { nivel: 2, via: 'Mae Rosa Ficticia', pessoa: pessoa('Avo Lina Ficticia', 'avo'),
+    { nivel: 2, via: 'Mae Rosa Ficticia', relacao: 'avó materna', pessoa: pessoa('Avo Lina Ficticia', 'avo'),
       arestas: [{ base: 'SAUDE', forca: 'fraco', parentesco: 'mãe', confianca: 0.85, criterio: 'nome normalizado idêntico + diferença de idade compatível', fonte_atualizado_em: '2026-11-01T00:00:00Z', provavel: true }] },
   ],
   descendentes: [
-    { nivel: 1, via: null, pessoa: pessoa('Filho Davi Ficticio', 'filho', { imovel: { tem: true, fontes: ['IPTU'], ficha: '/simulador?cid=filho#area-imoveis' }, tumulo: { tem: true, fontes: ['CEMITERIO'], ficha: '/simulador?cid=filho#area-tumulos' } }),
+    { nivel: 1, via: null, relacao: 'filho', pessoa: pessoa('Filho Davi Ficticio', 'filho', { imovel: { tem: true, fontes: ['IPTU'], ficha: '/simulador?cid=filho#area-imoveis' }, tumulo: { tem: true, fontes: ['CEMITERIO'], ficha: '/simulador?cid=filho#area-tumulos' } }),
       arestas: [{ base: 'SENIOR', forca: 'forte', parentesco: 'filho(a)', confianca: 1, criterio: 'r036dep', fonte_atualizado_em: '2026-11-01T15:00:00Z', provavel: false }] },
-    { nivel: 2, via: 'Filho Davi Ficticio', pessoa: pessoa('Neto Enzo Ficticio', 'neto', { empresa: { tem: true, fontes: ['SIL'], ficha: '/simulador?cid=neto#area-empresas' } }),
+    { nivel: 2, via: 'Filho Davi Ficticio', relacao: 'neto', pessoa: pessoa('Neto Enzo Ficticio', 'neto', { empresa: { tem: true, fontes: ['SIL'], ficha: '/simulador?cid=neto#area-empresas' } }),
       arestas: [{ base: 'EDUCACAO', forca: 'forte', parentesco: 'filho(a)', confianca: 1, criterio: 'pes_idFiliacaoMae', fonte_atualizado_em: null, provavel: false }] },
   ],
   laterais: [],
@@ -83,6 +83,8 @@ describe('árvore na ficha', () => {
     expect(within(arv).getByText('Mae Rosa Ficticia')).toBeVisible()
     expect(within(arv).getByText('Avo Lina Ficticia')).toBeVisible()
     expect(within(arv).getByText('Nível 2 · via Mae Rosa Ficticia')).toBeVisible()
+    expect(within(arv).getByText('avó materna')).toBeVisible()
+    expect(within(arv).getByText('neto')).toBeVisible()
     expect(within(arv).getByText('Filho Davi Ficticio')).toBeVisible()
     expect(within(arv).getByText('Neto Enzo Ficticio')).toBeVisible()
     expect(within(arv).getByText('provável · 85%')).toBeVisible()
