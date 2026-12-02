@@ -369,8 +369,11 @@ def _data_linha(row, ordem: tuple[str, ...]) -> datetime | None:
     return parse_data(bruto)
 
 
-def executa(db: Session, ex, conector: str, sistema: str, leitor) -> None:
-    """Uma fatia do backfill. Não zera checkpoint nem bronze. Não lê a janela da incremental."""
+def executa(db: Session, ex, conector: str, sistema: str, leitor, agora: datetime | None = None) -> None:
+    """Uma fatia do backfill. Não zera checkpoint nem bronze. Não lê a janela da incremental.
+
+    `agora` fixa o relógio da janela. None (produção) usa datetime.now(UTC).
+    """
     import time
 
     from app.bronze.ingestao import ingere
@@ -386,18 +389,19 @@ def executa(db: Session, ex, conector: str, sistema: str, leitor) -> None:
     pol = politica(sistema)
     cols = pol.colunas_select(TABELA)
     ordem = ccomp.ordem(sistema, TABELA)
-    inicio = inicio_janela()
+    agora = agora or datetime.now(UTC)
+    inicio = inicio_janela(agora)
     cp = _cp(db, criar=True)
     if isinstance(cp.backfill, dict) and cp.backfill.get("concluido") is True:
         return ccomp._finaliza(db, ex, "sucesso",
                                "Carga histórica da conta corrente já alcançou a janela da incremental. "
                                "Nada foi relido e a prata/ouro não foram refeitas.")
-    cursor, desde_solto, fatia = ponto_de_partida(db, datetime.now(UTC))
+    cursor, desde_solto, fatia = ponto_de_partida(db, agora)
     if cursor is not None and parse_data(cursor[0]) is not None and parse_data(cursor[0]) >= inicio:
         return ccomp._finaliza(db, ex, "sucesso",
                                "Carga histórica da conta corrente já alcançou a janela da incremental. "
                                "Nada foi relido e a prata/ouro não foram refeitas.")
-    if desde_solto is None and cursor is None and not pendente(db):
+    if desde_solto is None and cursor is None and not pendente(db, agora):
         return ccomp._finaliza(db, ex, "sucesso",
                                "Carga histórica da conta corrente sem lacuna antes da janela.")
     db.add(Log(execucao_id=ex.id, nivel="INFO", mensagem=(

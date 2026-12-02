@@ -8,8 +8,16 @@ export function useMotivo(): string {
   return m
 }
 
-/** Formulário do motivo do acesso por função (admin_lgpd). Obrigatório, mínimo igual ao backend. */
-export function MotivoAcesso({ area }: { area: string }) {
+/** Formulário do motivo do acesso por função (admin_lgpd). Obrigatório, mínimo igual ao backend.
+ * Com `aoConfirmar`, o texto não entra no motivo global do admin_lgpd: quem chama grava o uso. */
+export function MotivoAcesso({ area, titulo, descricao, rotulo = 'Continuar', aoConfirmar, tituloId }: {
+  area: string
+  titulo?: string
+  descricao?: string
+  rotulo?: string
+  aoConfirmar?: (motivo: string) => void
+  tituloId?: string
+}) {
   const id = useId()
   const [texto, setTexto] = useState('')
   const [tentou, setTentou] = useState(false)
@@ -18,14 +26,16 @@ export function MotivoAcesso({ area }: { area: string }) {
   const enviar = (e: FormEvent) => {
     e.preventDefault()
     setTentou(true)
-    if (motivoValido(texto)) defineMotivo(texto)
+    if (!motivoValido(texto)) return
+    const limpo = texto.trim()
+    if (aoConfirmar) aoConfirmar(limpo)
+    else defineMotivo(limpo)
   }
   return (
-    <section className="cartao" aria-labelledby={`${id}-t`}>
-      <h2 id={`${id}-t`}>Motivo do acesso — {area}</h2>
+    <section className="cartao" aria-labelledby={tituloId ?? `${id}-t`}>
+      <h2 id={tituloId ?? `${id}-t`}>{titulo ?? `Motivo do acesso — ${area}`}</h2>
       <p id={`${id}-d`}>
-        Como administrador LGPD, você acessa esta área por função. Informe o motivo (mínimo de {MOTIVO_MIN} caracteres).
-        Ele fica registrado na auditoria. Não inclua CPF, nomes ou outros dados pessoais.
+        {descricao ?? <>Como administrador LGPD, você acessa esta área por função. Informe o motivo (mínimo de {MOTIVO_MIN} caracteres). Ele fica registrado na auditoria. Não inclua CPF, nomes ou outros dados pessoais.</>}
       </p>
       <form onSubmit={enviar} noValidate>
         <label htmlFor={`${id}-m`}>Motivo <span aria-hidden="true">*</span></label>
@@ -34,7 +44,7 @@ export function MotivoAcesso({ area }: { area: string }) {
           aria-describedby={`${id}-d ${id}-c${invalido ? ` ${id}-e` : ''}`} />
         <p id={`${id}-c`} aria-live="polite">{restante > 0 ? `Faltam ${restante} caracteres.` : 'Tamanho mínimo atingido.'}</p>
         {invalido && <p id={`${id}-e`} role="alert" className="aviso erro">Informe um motivo com pelo menos {MOTIVO_MIN} caracteres.</p>}
-        <button type="submit" className="btn">Continuar</button>
+        <button type="submit" className="btn">{rotulo}</button>
       </form>
     </section>
   )

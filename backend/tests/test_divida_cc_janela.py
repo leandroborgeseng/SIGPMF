@@ -119,17 +119,10 @@ def ctx(db, monkeypatch):
     monkeypatch.setenv("CARGA_COMPLETA_PAUSA_MS", "0")
     monkeypatch.setattr(recursos, "disco", lambda: recursos.Uso(total=100, livre=50))
     real_inicio = dcc.inicio_janela
-    monkeypatch.setattr(dcc, "inicio_janela", lambda agora=None: real_inicio(agora or AGORA))
-
-    class _Relogio(datetime):
-        """O ponto de partida da histórica chama datetime.now. Sem este relógio, um dia depois de AGORA
-        trata o cursor da incremental (dentro da janela congelada) como anterior à janela real."""
-
-        @classmethod
-        def now(cls, tz=None):
-            return AGORA if tz is None else AGORA.astimezone(tz)
-
-    monkeypatch.setattr(dcc, "datetime", _Relogio)
+    # O relógio do arquivo é o AGORA, sempre. `agora or AGORA` deixava datetime.now()
+    # real valer: no dia seguinte a fatia histórica alcançava a janela e fechava como
+    # sucesso. O #115 passa agora=AGORA para rodar/executa; a janela ignora outro relógio.
+    monkeypatch.setattr(dcc, "inicio_janela", lambda agora=None: real_inicio(AGORA))
     get_settings.cache_clear()
     real = ccomp.motivo_bloqueio
     monkeypatch.setattr(ccomp, "motivo_bloqueio", lambda banco, conector: None if conector == "divida" else real(banco, conector))
@@ -158,7 +151,8 @@ def ctx(db, monkeypatch):
 
     def ligar(fake: Origem) -> None:
         def sincrono(ex_id, conector, trava, somente_camadas=False, parcial=False):
-            ccomp.rodar(ex_id, conector, trava, leitor=fake, somente_camadas=somente_camadas, parcial=parcial)
+            ccomp.rodar(ex_id, conector, trava, leitor=fake, somente_camadas=somente_camadas, parcial=parcial,
+                        agora=AGORA)
         monkeypatch.setattr(ccomp, "disparar", sincrono)
 
     box.ligar = ligar
@@ -473,7 +467,7 @@ def test_historica_cede_a_vez_no_lote_seguinte(ctx, db, monkeypatch):
     def no_meio(ex_id, conector, trava, somente_camadas=False, parcial=False):
         threading.Thread(
             target=ccomp.rodar, args=(ex_id, conector, trava),
-            kwargs={"leitor": fake, "somente_camadas": somente_camadas, "parcial": parcial},
+            kwargs={"leitor": fake, "somente_camadas": somente_camadas, "parcial": parcial, "agora": AGORA},
             daemon=True, name="zzjan-historica").start()
 
     monkeypatch.setattr(ccomp, "disparar", no_meio)

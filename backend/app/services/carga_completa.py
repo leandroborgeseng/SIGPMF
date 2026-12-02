@@ -688,7 +688,7 @@ def _origem_sil(ex: Execucao) -> dict:
 
 
 def rodar(ex_id: int, conector: str, trava, leitor=None, db: Session | None = None, somente_camadas: bool = False,
-          parcial: bool = False) -> None:
+          parcial: bool = False, agora: datetime | None = None) -> None:
     sistema = _sistema(conector)
     proprio = db is None
     db = db or SessionLocal()
@@ -709,7 +709,7 @@ def rodar(ex_id: int, conector: str, trava, leitor=None, db: Session | None = No
                 _camadas(db, ex, conector, sistema, pode_pular=False)  # pedido explícito: sempre reconstrói
             elif ex.modo == "historica":
                 from app.services import carga_divida_cc as dcc
-                dcc.executa(db, ex, conector, sistema, leitor or leitor_padrao(conector, db))
+                dcc.executa(db, ex, conector, sistema, leitor or leitor_padrao(conector, db), agora)
             elif ex.modo == "incremental":
                 if conector in cc.CONECTORES_API:
                     db.add(Log(execucao_id=ex.id, nivel="INFO", mensagem=f"Base da API SIL: {cc.base_sil_log()}"))

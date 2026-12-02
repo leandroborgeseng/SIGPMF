@@ -673,6 +673,7 @@ label { display: block; font-weight: 600; font-size: 13px; color: var(--ink-2); 
 .natureza-lista { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 3px; font-size: 13px; }
 
 /* Ficha do cidadão: todas as áreas, com ou sem registro */
+.ficha-acoes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .ficha-voltar { justify-self: start; }
 .ficha-topo { display: grid; gap: 4px; }
 .ficha-topo h2 { margin: 0; font-size: 22px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }

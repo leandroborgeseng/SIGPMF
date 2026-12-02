@@ -12,10 +12,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('sigpmf:sair', f)
   }, [])
   const entrar = async (usuario: string, senha: string) => {
-    const r = await api<{ access_token: string; perfil: string; nome: string }>('/auth/login', {
+    const r = await api<{ access_token: string; perfil: string; nome: string; permissoes?: string[] }>('/auth/login', {
       method: 'POST', body: JSON.stringify({ usuario, senha }),
     })
-    const s = { token: r.access_token, perfil: r.perfil, nome: r.nome }
+    const s = { token: r.access_token, perfil: r.perfil, nome: r.nome, permissoes: r.permissoes ?? [] }
     salvaSessao(s)
     setSessao(s)
   }
