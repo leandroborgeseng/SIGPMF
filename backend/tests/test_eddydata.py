@@ -1016,6 +1016,34 @@ def test_programas_filtram_por_ppa(monkeypatch):
     assert queries == [{"ppa.id": "7701"}, {"ppa.id": "7702"}]
 
 
+def test_receitas_filtram_so_por_exercicio(monkeypatch):
+    linhas, queries = _params_do_recurso(monkeypatch, "receitas")
+    assert linhas and all(x["nome"] == "ZZTESTE" for x in linhas)
+    assert queries == [{"exercicio.id": "77025"}, {"exercicio.id": "77026"}]
+
+    token = _jwt({"id": 0, "iat": 1, "chave": _chave()})
+    chamadas = []
+
+    def handler(request: httpx.Request):
+        chamadas.append(request.url.path)
+        if "planos-plurianuais" in request.url.path:
+            return httpx.Response(200, json=_pagina([{
+                "id": 7701, "nome": "ZZTESTE PPA",
+                "orgaos": [{"id": 88011, "nome": "ZZTESTE"}],
+            }]))
+        return httpx.Response(200, json=_pagina([]))
+
+    con = _conector(monkeypatch, token, handler, hoje=date(2026, 12, 2))
+    s = con.abrir()
+    try:
+        with pytest.raises(ErroConfiguracao, match=r"exercicio\.id") as exc:
+            con.ler_pagina(s, "receitas", None, ("id",), None, 5)
+        assert exc.value.filtros == "exercicio.id"
+    finally:
+        s.close()
+    assert not any("/receitas/" in p for p in chamadas)
+
+
 def test_fichas_receita_filtram_por_orgao_e_exercicio(monkeypatch):
     linhas, queries = _params_do_recurso(monkeypatch, "fichas-receita")
     assert linhas and all(x["descricao"] == "ZZTESTE" for x in linhas)

@@ -144,6 +144,9 @@ class EddydataConnector:
             pares = [{"ppa.id": str(i)} for i in conn.ppas]
         elif obr == ("orgao.id",):
             pares = [{"orgao.id": str(o)} for o in conn.orgaos]
+        elif obr == ("exercicio.id",):
+            # receitas: orgao.id quebra a chamada. Só o exercício.
+            pares = [{"exercicio.id": str(e)} for e in conn.exercicios]
         elif "orgao_id" in obr:
             pares = [{"orgao_id": str(o), "exercicio_id": str(e)}
                      for o in conn.orgaos for e in conn.exercicios]
