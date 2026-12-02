@@ -35,6 +35,7 @@ BASES: list[tuple] = [
     ("API SIL", _P, _A, _I, 10, ["SIL"], "sil", "API REST do tributário novo (SIL): empresas por CCM, só leitura"),
     ("DBSENIOR", _P, _A, _I, 11, ["SENIOR"], "senior",
      "Folha nominal (r034fun) e dependentes (r036dep); somente leitura; nominais isentos de k-anonimato"),
+    ("Eddydata Administrativo", _P, _A, _I, 12, ["EDDYDATA"], "eddydata", "ERP administrativo, só leitura"),
     ("Alvara", _B, _A, _T, 9, [], None, "Alvarás (sem CPF); indicador de licenciamento"),
     ("IntegracaoJuridicoDivida", _P, _A, _T, 10, [], None, "Dívida ativa judicial: cadastros, CDAs, acordos (painel)"),
     # ---- analisados, sem fila ----

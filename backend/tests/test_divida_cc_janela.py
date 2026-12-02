@@ -119,9 +119,9 @@ def ctx(db, monkeypatch):
     monkeypatch.setenv("CARGA_COMPLETA_PAUSA_MS", "0")
     monkeypatch.setattr(recursos, "disco", lambda: recursos.Uso(total=100, livre=50))
     real_inicio = dcc.inicio_janela
-    # ponto_de_partida passa datetime.now(). `agora or AGORA` deixava essa data
-    # real valer: no dia seguinte ao AGORA a fatia histórica alcançava a janela
-    # e fechava como sucesso. O relógio do arquivo é o AGORA, sempre.
+    # O relógio do arquivo é o AGORA, sempre. `agora or AGORA` deixava datetime.now()
+    # real valer: no dia seguinte a fatia histórica alcançava a janela e fechava como
+    # sucesso. O #115 passa agora=AGORA para rodar/executa; a janela ignora outro relógio.
     monkeypatch.setattr(dcc, "inicio_janela", lambda agora=None: real_inicio(AGORA))
     get_settings.cache_clear()
     real = ccomp.motivo_bloqueio

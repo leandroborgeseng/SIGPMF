@@ -23,7 +23,7 @@ import httpx
 SISTEMA = "PORTAL_RH"
 HOST_PERMITIDO = "www.franca.sp.gov.br"
 URL_PADRAO = f"https://{HOST_PERMITIDO}/portal-transparencia/paginas/publica/servidores.xhtml"
-INTERMEDIARIO = os.path.join(os.path.dirname(__file__), "certum_dv_tls_g2_r39.pem")
+INTERMEDIARIO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "_certs", "certum_dv_tls_g2_r39.pem"))
 COLUNAS = ("Situação", "Matrícula", "Nome", "Cargo", "Salário base", "Total vencimentos", "Total descontos", "Total líquido",
            "Função inativa", "Data de admissão", "Secretaria", "Jornada", "Referência", "Data de afastamento", "Data de demissão")
 MES_13 = 13  # "Décimo Terceiro" na lista de meses do portal

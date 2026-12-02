@@ -95,6 +95,13 @@ label { display: block; font-weight: 600; font-size: 13px; color: var(--ink-2); 
 .selo.neutro, .selo.triado { background: var(--muted-bg); color: var(--muted); }
 .selo.descartado { background: var(--surface-2); color: var(--muted); text-decoration: line-through; }
 .selo.descartado > i { background: var(--off); }
+.selo.prazo-ok { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok-ink); }
+.selo.prazo-ok > i { background: var(--ok); }
+.selo.prazo-warn { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn-ink); }
+.selo.prazo-warn > i { background: var(--warn); }
+[id^="fonte-"], #t-eddy { scroll-margin-top: calc(var(--topbar-h) + 12px); }
+.selo.prazo-danger { background: var(--danger-bg); border-color: var(--danger-line); color: var(--danger-ink); }
+.selo.prazo-danger > i { background: var(--danger); }
 
 /* Tabela */
 .tabela { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); overflow: hidden; }

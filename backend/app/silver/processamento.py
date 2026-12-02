@@ -481,5 +481,7 @@ def reconstruir(db: Session, progresso=None, indexado: bool = True, medicao: Med
     trib.update(indicadores.reconstruir(db))
     from app.silver import senior as senior_prata
     trib["senior"] = senior_prata.projetar(db)
+    from app.silver import eddydata as eddy_prata
+    trib["eddydata"] = eddy_prata.projetar(db)
     return {"cidadaos": len(cidadaos), "vinculos": len(vinculos), "pendentes": len(pend), "tratados": min(feitos[0], total),
             "feitos": feitos[0], "total_bronze": total, "tributario": trib}

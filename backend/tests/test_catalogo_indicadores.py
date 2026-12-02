@@ -46,11 +46,12 @@ def carregado(client, tokens):
 
 def test_catalogo_tem_todas_as_bases_da_triagem(client, tokens):
     b = _bases(client, tokens["leitura"])
-    assert len(b) == len(BASES) == 62  # 74 da triagem, menos as 12 bases retiradas (espelho, fotos, logs, GED)
-    assert sum(1 for x in BASES if x[2] == "schema") == 36  # DBSENIOR entrou como schema (folha nominal)
-    # ISS: 0006 (#8); IPTU, Divida e Financeiro: 0013 (onda 2, tributário); DBSENIOR: 0051
+    assert len(b) == len(BASES) == 63  # 75 da triagem, menos as 12 bases retiradas (espelho, fotos, logs, GED)
+    assert sum(1 for x in BASES if x[2] == "schema") == 37  # DBSENIOR e Eddydata entram como schema
+    # ISS: 0006 (#8); IPTU, Divida e Financeiro: 0013 (onda 2, tributário); DBSENIOR: 0051; Eddydata: 0055
     assert {n for n, x in b.items() if x["status"] == "implementado"} == {"Saude", "Cemiterio", "ISS", "IPTU", "Divida",
-                                                                           "Financeiro", "API SIL", "DBSENIOR"}
+                                                                           "Financeiro", "API SIL", "DBSENIOR",
+                                                                           "Eddydata Administrativo"}
     fila = sorted((x["prioridade"], n) for n, x in b.items() if x["status"] == "mapeado")
     assert [n for _, n in fila] == ["CadastroUnico", "Protocolo_WEB", "Labor"]
     for n in ("Senhas", "API_Usuario"):

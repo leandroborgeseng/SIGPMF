@@ -279,6 +279,11 @@ def _banco_origem(codigo: str, db: Session | None = None) -> dict:
 
 @api.post("/conectores/{conector}/testar")
 def testar(conector: str, req: Request, u: Usuario = Depends(CARGA), db: Session = Depends(get_db)):
+    if conector.lower() == "eddydata":
+        from app.connectors.eddydata.conector import EddydataConnector
+        r = EddydataConnector().testar_conexao()
+        audita(db, u.email, "testar_conector", "conector:eddydata", {"ok": r["ok"]}, _ip(req))
+        return r
     if db.scalar(select(Sistema).where(Sistema.codigo == conector)) is None and conector != "sqlserver":
         _404()
     r = SqlServerConnector(ConfigSqlServer.do_ambiente(get_settings()), nome=conector).testar_conexao()
@@ -378,6 +383,9 @@ def amostra_conector(conector: str, req: Request, u: Usuario = Depends(admin_aud
 def _origem_api(conector: str) -> dict:
     """SIL pela rota genérica (id "sil" ou id numérico da base "API SIL"): unificação TL 28/10, o leitor só fala
     com a SIL pelo ClienteSil (allowlist, sandbox primeiro) e lê no máximo SIL_MAX_LOTES_POR_EXECUCAO lotes."""
+    if conector == "eddydata":
+        from app.connectors.eddydata.config import ConfigEddydata
+        return {"cliente": "ClienteEddydata", "allowlist": True, **ConfigEddydata.do_ambiente().resumo_publico()}
     if conector not in cc.CONECTORES_API:
         return {}
     from app.connectors.sil.config import ConfigSil
@@ -540,7 +548,8 @@ def _diagnostica(conector: str, cfg, fallback: bool) -> dict:
     from app.services.diagnostico import categoria, motivo
     if conector in cc.CONECTORES_API:  # REST: autenticar já é o teste (não há estrutura SQL a comparar)
         r = cc.leitor_de(conector, cfg).diagnostico()
-        r.update({"conector": conector, "banco_configurado": "API SIL", "banco_fallback": False, "estrutura": None})
+        r.update({"conector": conector, "banco_configurado": r.get("banco") or "API",
+                  "banco_fallback": False, "estrutura": None})
         return r
     con = SqlServerConnector(cfg, nome=conector)
     r = con.diagnostico()
