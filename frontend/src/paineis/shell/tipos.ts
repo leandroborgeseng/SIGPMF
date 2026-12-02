@@ -18,6 +18,8 @@ export type RespPainel = {
   fonte: { sistema: string; rotulo: string; execucao_id: number; carga_em: string | null } | null
   filtros: { competencia: string | null; secretaria: string | null; caminho: string[] }
   secretarias: string[]; competencias: { valor: string; rotulo: string }[]
+  secretaria_nome?: string | null
+  escopo_unico?: boolean
   ultima_competencia?: { valor: string; rotulo: string }
   kpis: KpiDado[]; drill: Drill | null
 }

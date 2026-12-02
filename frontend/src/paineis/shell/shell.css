@@ -46,8 +46,21 @@ button.sk-item:hover { background: var(--brand-soft); }
 .sk-item .num { flex: none; text-align: right; color: var(--ink); }
 .sk-lista li.outros .sk-item span:first-child { color: var(--ink-2); }
 .sk-total { display: flex; justify-content: space-between; gap: 12px; margin: 0; padding: 8px 4px 0; font-weight: 600; }
+.sk-alvo { min-height: 44px; }
+.sk-folha { position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; display: grid; gap: 12px; max-height: 85vh; overflow: auto;
+  padding: 16px 16px 24px; background: var(--surface); border-top: 1px solid var(--line); box-shadow: var(--sh-lg); }
+.sk-folha select, .sk-folha button, .sk-folha .sk-alvo { min-height: 44px; min-width: 44px; }
+.sk-sec-travada { display: grid; gap: 2px; margin: 0; min-height: 44px; align-content: end; }
+.sk-sec-travada span { font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.sk-sec-travada strong { font-size: 14px; color: var(--ink); }
+.sk-prazos { display: grid; gap: 12px; }
+.sk-prazos-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.sk-tabela { width: 100%; border-collapse: collapse; }
+.sk-tabela th, .sk-tabela td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; font-size: 13px; }
+.sk-tabela th { font-size: 12px; font-weight: 650; background: var(--surface-2); text-transform: none; }
+.grafico-conclusao { margin: 0 0 8px; color: var(--ink); font-size: 15px; line-height: 22px; font-weight: 650; }
 @media (max-width: 600px) {
-  .sk-kpis { grid-template-columns: 1fr; }
+  .sk-kpis { grid-template-columns: 1fr 1fr; }
   .sk-filtros { display: grid; grid-template-columns: 1fr; }
   .sk-filtros select { width: 100%; min-width: 0; }
   .sk-valor { font-size: 26px; }

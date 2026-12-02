@@ -97,14 +97,14 @@ describe('PainelShell (P01–P07, UXD1–UXD7)', () => {
   it('estado sem fonte', async () => {
     fila.push(() => resp(200, { ...OK, estado: 'sem_fonte', fonte: null, kpis: [], drill: null }))
     montar()
-    expect(await screen.findByText('Esta área ainda não tem carga de dados.')).toBeInTheDocument()
+    expect(await screen.findByText('Ainda não há dados desta área.')).toBeInTheDocument()
     expect(screen.getByTestId('selo-fonte')).toHaveTextContent('Fonte: sem carga')
   })
 
   it('estado vazio com link para a última competência', async () => {
     fila.push(() => resp(200, { ...OK, estado: 'vazio', kpis: [], drill: null, ultima_competencia: { valor: '2026-10', rotulo: 'out/2026' } }))
     montar('/painel/modelo-folha?competencia=2026-06')
-    fireEvent.click(await screen.findByRole('button', { name: /Ver última competência carregada \(out\/2026\)/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Ver última \(out\/2026\)/ }))
     await waitFor(() => expect(screen.getByTestId('url').textContent).toContain('competencia=2026-10'))
   })
 
@@ -112,7 +112,7 @@ describe('PainelShell (P01–P07, UXD1–UXD7)', () => {
     fila.push(() => resp(500, { detail: 'x' }))
     montar()
     expect(screen.getByText('Carregando indicadores…')).toBeInTheDocument()
-    expect(await screen.findByText('Não foi possível carregar este indicador.')).toBeInTheDocument()
+    expect(await screen.findByText('Não conseguimos carregar agora.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
     expect(await screen.findByRole('article', { name: 'ZZ folha_bruta' })).toBeInTheDocument()
   })

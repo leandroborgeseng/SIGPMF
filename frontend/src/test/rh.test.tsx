@@ -63,7 +63,8 @@ describe('painel de RH', () => {
   it('sem dados aponta para Conectores', async () => {
     mock(() => [200, { disponivel: { meses: [], secretarias: [], carregado_em: null }, filtro: null, atual: null }])
     montar()
-    expect(await screen.findByRole('link', { name: 'Conectores → RH (Portal da Transparência)' })).toHaveAttribute('href', '/conectores#fonte-rh')
+    expect(await screen.findByText('Ainda não há dados desta área.')).toBeVisible()
+    expect(screen.queryByRole('link', { name: /Conectores/ })).toBeNull()
   })
 })
 

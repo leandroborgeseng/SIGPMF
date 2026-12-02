@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, dataHoraBR } from '../api'
-import { Erro, Esqueleto } from '../componentes'
+import { useAuth } from '../auth'
 import { DrillCubo, doPeriodo, useDetalhe } from './Drill'
-import { BarrasH, Cabecalho, ColunasMes, FontesPainel, Kpi, Painel, mesCurto, num, pct, reais, type Ponto } from './graficos'
+import { BarrasH, ColunasMes, FontesPainel, Painel, mesCurto, num, pct, reais, type Ponto } from './graficos'
+import { FiltrosPainel, SecretariaTravada, useFiltrosPainel } from './shell/filtros'
+import { KpiCard } from './shell/KpiCard'
+import { PainelShell, type EstadoQuadro } from './shell/PainelShell'
+import { BlocoPrazos, PrazosChips, usePrazos } from './shell/Prazos'
+import { filtroDaUrl } from './shell/prazos'
 
 type Totais = { servidores: number; suprimido: boolean; bruto?: number; descontos?: number; liquido?: number; media?: number; mediana?: number
   afastados?: number; admissoes?: number; desligamentos?: number }
@@ -34,18 +39,24 @@ function variacao(atual: number | undefined, anterior: number | undefined, f: Fi
 
 /** Painel de RH (Portal da Transparência): quadro, custo da folha e evolução, por secretaria. Só números agregados. */
 export function PainelRh() {
-  const [esc, setEsc] = useState<Escolha>({})
+  const { sessao } = useAuth()
+  const fUrl = useFiltrosPainel()
   const { abrir, gaveta } = useDetalhe()
+  const pz = usePrazos(null)
   const [d, setD] = useState<Resp | null>(null)
   const [falhou, setFalhou] = useState(false)
+  const busca = (() => { const q = new URLSearchParams(fUrl.sp); q.delete('prazos'); q.delete('competencia'); q.delete('kpi'); return q.toString() })()
   const carregar = useCallback(() => {
-    const q = new URLSearchParams()
-    Object.entries(esc).forEach(([k, v]) => { if (v != null && v !== '') q.set(k, String(v)) })
     setFalhou(false)
-    api<unknown>(`/rh/painel${q.size ? `?${q}` : ''}`).then((r) => (valida(r) ? setD(r) : setFalhou(true))).catch(() => setFalhou(true))
-  }, [esc])
+    api<unknown>(`/rh/painel${busca ? `?${busca}` : ''}`).then((r) => (valida(r) ? setD(r) : setFalhou(true))).catch(() => setFalhou(true))
+  }, [busca])
   useEffect(carregar, [carregar])
-  const muda = (e: Escolha) => setEsc((x) => ({ ...x, ...e }))
+  const muda = (e: Escolha) => fUrl.muda(e)
+  const nomeEscopo = pz.dados?.escopo_unico ? pz.dados.nome_painel : null
+  useEffect(() => {
+    if (!nomeEscopo || fUrl.sp.get('secretaria') === nomeEscopo) return
+    fUrl.setSp((prev) => { const n = new URLSearchParams(prev); n.set('secretaria', nomeEscopo); return n }, { replace: true })
+  }, [nomeEscopo, fUrl])
   const f = d?.filtro
   const a = d?.atual
   const anos = d ? [...new Set(d.disponivel.meses.map((m) => m.ano))].sort((x, y) => y - x) : []
@@ -54,56 +65,71 @@ export function PainelRh() {
   const abreCargo = (cargo: string) => {
     if (f) abrir({ titulo: cargo, sub: 'Cargo, no mês escolhido', cubo: 'rh', fixos: { ano: f.ano, mes: f.mes, ...recorte, cargo }, caminho: ['secretaria', 'faixa_salario', 'grupo'], medidas: MEDIDAS_RH })
   }
-  const escolheSec = (dim: string) => muda({ secretaria: f?.secretaria === dim ? null : dim })
+  const escolheSec = (dim: string) => { if (pz.dados?.escopo_unico) return; muda({ secretaria: f?.secretaria === dim ? null : dim }) }
+  const validas = d ? d.disponivel.meses.map((m) => `${m.ano}-${String(m.mes).padStart(2, '0')}`) : []
+  const pedida = fUrl.sp.get('competencia')
+  const invalida = !!pedida && validas.length > 0 && !validas.includes(pedida)
+  const ultima = validas[validas.length - 1]
+  const estado: EstadoQuadro = falhou ? 'erro' : !d ? 'carregando' : !f || !a ? 'sem_fonte' : invalida ? 'vazio' : 'ok'
+  const hoje = new Date()
+  const rasc = fUrl.estreito && fUrl.aberto
+  const travada = pz.dados?.escopo_unico ? (pz.dados.nome_painel || pz.dados.secretaria_nome) : null
   return (
-    <section aria-label="Recursos Humanos" className="painel painel-financas">
-      <Cabecalho kicker="Gestão" titulo="Recursos Humanos" atualizado={d?.disponivel.carregado_em}
-        sub="Quadro de servidores e custo da folha, do Portal da Transparência. Só números somados; grupos com menos de 5 pessoas ficam ocultos." />
-      {falhou ? <Erro texto="Não foi possível carregar o painel de RH. Tente novamente em instantes." onRetry={carregar} />
-        : !d ? <Esqueleto linhas={4} />
-        : !f || !a ? (
-          <p className="vazio">Ainda não há dados de RH. Carregue em <Link to="/conectores#fonte-rh">Conectores → RH (Portal da Transparência)</Link>.</p>
-        ) : (
-          <>
+    <PainelShell className="painel-financas" kicker="Secretarias › RH" titulo="Recursos Humanos" estado={estado} onRetry={carregar}
+      sub="Quadro de servidores e custo da folha, do Portal da Transparência. Só números somados; grupos com menos de 5 pessoas ficam ocultos."
+      fonteTexto={d?.disponivel.carregado_em ? `Fonte: Portal da Transparência · ${dataHoraBR(d.disponivel.carregado_em)}` : null}
+      competenciaRotulo={pedida} ultimaRotulo={ultima}
+      onVerUltima={ultima ? () => fUrl.muda({ competencia: ultima }, { imediato: true }) : undefined}
+      verCargas={sessao?.perfil === 'admin' ? <Link className="btn secundario" to="/conectores#fonte-rh">Ver cargas</Link> : undefined}
+      filtros={f && d ? (
+        <FiltrosPainel nAtivos={fUrl.nAtivos} estreito={fUrl.estreito} aberto={fUrl.aberto} onAbrir={fUrl.abrir} onAplicar={fUrl.aplicar} rotulo="Filtros do painel de RH">
             <form className="filtros-fin" aria-label="Filtros do painel de RH" onSubmit={(e) => e.preventDefault()}>
               <label>Ano
-                <select value={f.ano} onChange={(e) => {
+                <select className="sk-alvo" value={rasc ? (fUrl.ler('ano') ?? String(f.ano)) : f.ano} onChange={(e) => {
                   const ano = Number(e.target.value)
                   const meses = d.disponivel.meses.filter((m) => m.ano === ano && m.mes !== 13).map((m) => m.mes)
                   muda({ ano, mes: meses.includes(f.mes) ? f.mes : meses[meses.length - 1] })
                 }}>{anos.map((x) => <option key={x} value={x}>{x}</option>)}</select>
               </label>
               <label>Mês
-                <select value={f.mes} onChange={(e) => muda({ ano: f.ano, mes: Number(e.target.value) })}>
+                <select className="sk-alvo" value={rasc ? (fUrl.ler('mes') ?? String(f.mes)) : f.mes} onChange={(e) => muda({ ano: f.ano, mes: Number(e.target.value) })}>
                   {mesesAno.map((m) => <option key={m} value={m}>{MESES[m - 1]}</option>)}
                 </select>
               </label>
-              <label>Secretaria
-                <select value={f.secretaria ?? ''} onChange={(e) => muda({ secretaria: e.target.value || null })}>
-                  <option value="">Todas</option>
-                  {d.disponivel.secretarias.map((s) => <option key={s} value={s}>{s}</option>)}
-                </select>
-              </label>
+              {travada ? <SecretariaTravada nome={travada} /> : (
+                <label>Secretaria
+                  <select className="sk-alvo" value={rasc ? (fUrl.ler('secretaria') ?? f.secretaria ?? '') : (f.secretaria ?? '')} onChange={(e) => muda({ secretaria: e.target.value || null })}>
+                    <option value="">Todas</option>
+                    {d.disponivel.secretarias.map((s) => <option key={s} value={s}>{s}</option>)}
+                  </select>
+                </label>
+              )}
               <label>Vínculo
-                <select value={f.grupo ?? ''} onChange={(e) => muda({ grupo: e.target.value || null })}>
+                <select className="sk-alvo" value={rasc ? (fUrl.ler('grupo') ?? f.grupo ?? '') : (f.grupo ?? '')} onChange={(e) => muda({ grupo: e.target.value || null })}>
                   {GRUPOS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
                 </select>
               </label>
-              {(f.secretaria || f.grupo) && <button type="button" className="btn secundario limpar" onClick={() => muda({ secretaria: null, grupo: null })}>Limpar filtros</button>}
+              {(f.secretaria || f.grupo) && !travada && <button type="button" className="btn secundario limpar sk-alvo" onClick={() => muda({ secretaria: null, grupo: null })}>Limpar filtros</button>}
             </form>
+            {fUrl.estreito && <PrazosChips itens={pz.dados?.itens ?? []} filtro={filtroDaUrl(fUrl.ler('prazos'))} onFiltro={(v) => fUrl.muda({ prazos: v === 'todos' ? null : v })} hoje={hoje} />}
+        </FiltrosPainel>
+      ) : undefined}>
+      {f && a && d ? (<>
             <FontesPainel fonte="PORTAL_RH" atualizadoEm={d.disponivel.carregado_em}>
             {a.suprimido ? <p className="aviso-ambar">Este recorte tem menos de 5 pessoas e não é mostrado, para não identificar ninguém.</p> : (
-              <div className="kpis" id="t-rh-kpis">
-                <Kpi rotulo="Pessoas pagas no mês" valor={num(a.servidores)} nota={variacao(a.servidores, d.anterior?.servidores, f)} mini={d.mensal?.servidores.map((p) => p.valor)} />
-                <Kpi rotulo="Folha bruta" valor={reais(a.bruto ?? null)} nota={variacao(a.bruto, d.anterior?.bruto, f)} mini={d.mensal?.bruto.map((p) => p.valor)} />
-                <Kpi rotulo="Folha líquida" valor={reais(a.liquido ?? null)} nota={`descontos de ${reais(a.descontos ?? null)}`} />
-                <Kpi rotulo="Remuneração bruta média" valor={reais(a.media ?? null)} nota={variacao(a.media, d.anterior?.media, f)} />
-                <Kpi rotulo="Remuneração bruta mediana" valor={reais(a.mediana ?? null)} nota="metade recebe até este valor" />
-                {f.mes !== 13 && <Kpi rotulo="Admissões no mês" valor={num(a.admissoes ?? 0)} tom="bom" />}
-                {f.mes !== 13 && <Kpi rotulo="Desligamentos no mês" valor={num(a.desligamentos ?? 0)} tom={(a.desligamentos ?? 0) > (a.admissoes ?? 0) ? 'alerta' : 'normal'} />}
-                <Kpi rotulo="Afastados" valor={num(a.afastados ?? 0)} nota="o portal só informa a situação nos anos mais recentes" />
+              <div className="sk-kpis" id="t-rh-kpis">
+                <KpiCard rotulo="Pessoas pagas no mês" valor={num(a.servidores)} nota={variacao(a.servidores, d.anterior?.servidores, f)} />
+                <KpiCard rotulo="Folha bruta" valor={reais(a.bruto ?? null)} nota={variacao(a.bruto, d.anterior?.bruto, f)} />
+                <KpiCard rotulo="Folha líquida" valor={reais(a.liquido ?? null)} nota={`descontos de ${reais(a.descontos ?? null)}`} />
+                <KpiCard rotulo="Remuneração bruta média" valor={reais(a.media ?? null)} nota={variacao(a.media, d.anterior?.media, f)} />
+                <KpiCard rotulo="Remuneração bruta mediana" valor={reais(a.mediana ?? null)} nota="metade recebe até este valor" />
+                {f.mes !== 13 && <KpiCard rotulo="Admissões no mês" valor={num(a.admissoes ?? 0)} />}
+                {f.mes !== 13 && <KpiCard rotulo="Desligamentos no mês" valor={num(a.desligamentos ?? 0)} />}
+                <KpiCard rotulo="Afastados" valor={num(a.afastados ?? 0)} nota="o portal só informa a situação nos anos mais recentes" />
               </div>
             )}
+            <BlocoPrazos dados={pz.dados} carregando={pz.carregando} erro={pz.erro} onRetry={pz.carregar} filtro={filtroDaUrl(fUrl.sp.get('prazos'))}
+              onFiltro={(v) => fUrl.muda({ prazos: v === 'todos' ? null : v })} mostrarChips={!fUrl.estreito} hoje={hoje} />
             <div className="painel-grade">
               <Painel titulo="Folha bruta por mês" nota={`últimos 13 meses${f.secretaria ? ` · ${f.secretaria}` : ''} · sem 13º · clique num mês para detalhar`} largo>
                 <ColunasMes a={d.mensal?.bruto ?? []} rotuloA="Folha bruta" formato={reais} meses={13}
@@ -146,8 +172,7 @@ export function PainelRh() {
             </FontesPainel>
             <p className="sutil">Fonte: Portal da Transparência · atualizado em {dataHoraBR(d.disponivel.carregado_em)}. Servidores — remuneração. Secretarias com nomes padronizados ao longo dos anos.</p>
             {gaveta}
-          </>
-        )}
-    </section>
+      </>) : null}
+    </PainelShell>
   )
 }
