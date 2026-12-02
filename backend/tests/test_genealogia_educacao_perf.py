@@ -171,10 +171,13 @@ def _sem_nested_loop_no_pes_id(arvore: list) -> None:
 
 
 def test_materializar_analisa_pessoas_e_arestas(db):
-    """O fim de materializar() analisa as duas tabelas do ouro. Sem isso o teste falha."""
+    """Analisa pessoas e arestas da geração nova antes do vínculo fraco, e de novo no fim."""
     fonte = inspect.getsource(materializar)
-    assert 'db.execute(text("ANALYZE gold.genealogia_pessoas"))' in fonte
-    assert 'db.execute(text("ANALYZE gold.genealogia_arestas"))' in fonte
+    antes_fracas, _, depois_fracas = fonte.partition('_mede("fracas"')
+    assert 'db.execute(text("ANALYZE gold.genealogia_pessoas"))' in antes_fracas
+    assert 'db.execute(text("ANALYZE gold.genealogia_arestas"))' in antes_fracas
+    assert 'db.execute(text("ANALYZE gold.genealogia_pessoas"))' in depois_fracas
+    assert 'db.execute(text("ANALYZE gold.genealogia_arestas"))' in depois_fracas
     estado = db.execute(text(
         "SELECT geracao, arestas, segundos, trgm, populado_em FROM gold.genealogia_estado WHERE id = 1"
     )).one_or_none()
@@ -185,7 +188,7 @@ def test_materializar_analisa_pessoas_e_arestas(db):
         db.commit()
         depois = _contagem_analyze(db)
         for nome in ("genealogia_pessoas", "genealogia_arestas"):
-            assert depois[nome] == antes[nome] + 1, nome
+            assert depois[nome] == antes[nome] + 2, nome
     finally:
         if geracao is not None:
             db.rollback()
