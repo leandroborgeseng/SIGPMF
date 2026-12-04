@@ -1059,10 +1059,10 @@ def test_departamentos_e_setores_filtram_por_orgao(monkeypatch):
             }]))
         if "/departamentos/" in path:
             return httpx.Response(200, json=_pagina(
-                [{"id": 501, "codigo": "ZZ", "nome": "ZZTESTE", "unidade": {"id": 9}}]))
+                [{"id": 501, "codigo": "ZZ", "nome": "ZZTESTE", "orgao": {"id": 88011}}]))
         if "/setores/" in path:
             return httpx.Response(200, json=_pagina(
-                [{"id": 601, "codigo": "ZZ", "nome": "ZZTESTE", "departamento": {"id": 501}}]))
+                [{"id": 601, "codigo": "ZZ", "nome": "ZZTESTE", "orgao": {"id": 88011}}]))
         return httpx.Response(200, json=_pagina([]))
 
     con = _conector(monkeypatch, token, handler, hoje=date(2026, 12, 2))
@@ -1078,8 +1078,50 @@ def test_departamentos_e_setores_filtram_por_orgao(monkeypatch):
     sets = [q for p, q in chamadas if "/setores/" in p]
     assert {q["orgao.id"] for q in deps} == {"88011", "88012"}
     assert {q["orgao.id"] for q in sets} == {"88011", "88012"}
-    assert all("exercicio.id" not in q and q.get("relations") == RELATIONS["departamentos"] for q in deps)
-    assert all("exercicio.id" not in q and q.get("relations") == RELATIONS["setores"] for q in sets)
+    assert all("exercicio.id" not in q and "relations" not in q for q in deps)
+    assert all("exercicio.id" not in q and "relations" not in q for q in sets)
+
+
+def test_departamentos_e_setores_nao_pedem_relation_inexistente(monkeypatch):
+    """A API de produção rejeita relations=unidade (departamentos) e
+    relations=departamento (setores) com 500. O conector não deve pedi-las."""
+    token = _jwt({"id": 0, "iat": 1, "chave": _chave()})
+    chamadas = []
+
+    def handler(request: httpx.Request):
+        path, q = request.url.path, dict(request.url.params)
+        chamadas.append((path, q))
+        if "planos-plurianuais" in path:
+            return httpx.Response(200, json=_pagina([{
+                "id": 7701, "nome": "ZZTESTE PPA",
+                "orgaos": [{"id": 88011, "nome": "ZZTESTE A"}],
+            }]))
+        if "/departamentos/" in path or "/setores/" in path:
+            if q.get("relations"):
+                caminho = q["relations"]
+                return httpx.Response(500, json={
+                    "message": f"Relation with property path {caminho} in entity was not found.",
+                })
+            recurso = "departamentos" if "/departamentos/" in path else "setores"
+            return httpx.Response(200, json=_pagina(
+                [{"id": 501 if recurso == "departamentos" else 601,
+                  "codigo": "ZZ", "nome": "ZZTESTE"}]))
+        return httpx.Response(200, json=_pagina([]))
+
+    con = _conector(monkeypatch, token, handler, hoje=date(2026, 12, 2))
+    s = con.abrir()
+    try:
+        departamentos = con.ler_pagina(s, "departamentos", None, ("id",), None, 20)
+        setores = con.ler_pagina(s, "setores", None, ("id",), None, 20)
+    finally:
+        s.close()
+    assert departamentos and setores
+    deps = [q for p, q in chamadas if "/departamentos/" in p]
+    sets = [q for p, q in chamadas if "/setores/" in p]
+    assert deps and sets
+    assert all("relations" not in q for q in deps + sets)
+    assert "departamentos" not in RELATIONS
+    assert "setores" not in RELATIONS
 
 
 def test_sem_orgao_departamentos_e_setores_nao_saem_sem_filtro(monkeypatch):
