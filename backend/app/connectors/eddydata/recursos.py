@@ -88,10 +88,12 @@ CAMPO_INCREMENTAL = {
 # Contrato não tem relação favorecido/fornecedor: o 500 cita
 # "Relation with property path fornecedor in entity was not found".
 # O id do fornecedor é o campo plano fornecedor_id.
+# GET 04/12: departamentos não tem relation "unidade"; setores não tem
+# "departamento". Pedir qualquer uma devolve 500 ("Relation with property
+# path … was not found."). Com só orgao.id as duas respondem 200.
+# Por isso departamentos e setores não entram aqui.
 RELATIONS = {
     "unidades": "ppa,orgao",
-    "departamentos": "unidade",
-    "setores": "departamento",
     "fichas-despesa": "exercicio",
     "empenhos": "orgao,exercicio,favorecido,ficha,contrato",
     "liquidacoes": "orgao,exercicio,favorecido,empenho",
