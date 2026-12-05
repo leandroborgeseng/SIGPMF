@@ -37,7 +37,7 @@ Criar usuário (admin): `POST /api/usuarios {"email","nome","perfil","senha"}`.
 
 ## Desenvolvimento local (sem Docker)
 ```bash
-cd backend && python -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt
+cd backend && python -m venv .venv && . .venv/bin/activate && pip install --no-deps -r requirements-dev.txt
 export DATABASE_URL=postgresql+psycopg://USUARIO@localhost:PORTA/sigpmf JWT_SECRET=...  # Postgres local
 alembic upgrade head && uvicorn app.main:app --reload
 TEST_DATABASE_URL=postgresql+psycopg://USUARIO@localhost:PORTA/sigpmf_test pytest   # banco de TESTE (é recriado)

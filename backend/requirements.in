@@ -1,0 +1,14 @@
+# Dependências diretas (as mesmas versões fixadas que já rodavam em produção).
+# O que vai para a imagem e para o CI é requirements.txt, gerado deste arquivo (ver docs/OPERATIONS.md).
+fastapi==0.162.0
+uvicorn[standard]==0.54.0
+SQLAlchemy==2.1.6
+alembic==1.20.1
+psycopg[binary]==3.3.6
+pydantic-settings==2.16.1
+PyJWT==2.15.1
+bcrypt==5.0.0
+pymssql==2.3.8
+httpx==0.28.1
+# fastapi 0.162 aceita qualquer opentelemetry-api >= 1.44; a 1.46.0 quebrou o /health em 04/12/2026.
+opentelemetry-api==1.45.3

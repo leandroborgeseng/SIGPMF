@@ -23,6 +23,7 @@ from app.api.schemas import (
 )
 from app.connectors.sqlserver.connector import ConfigSqlServer, SqlServerConnector
 from app.connectors.sqlserver.politicas import TabelaRecusada, politica
+from app.core import login_limite
 from app.core.audit import audita
 from app.core.config import VERSION, get_settings
 from app.core.db import get_db
@@ -129,10 +130,13 @@ def _migracao(db: Session) -> str | None:
 
 @publico.post("/auth/login")
 def login(dados: LoginIn, req: Request, db: Session = Depends(get_db)):
+    login_limite.exige_liberado(db, req, dados.login)  # 429 + Retry-After antes de olhar a senha
     u = db.scalar(select(Usuario).where(Usuario.email == dados.login, Usuario.ativo.is_(True)))
     if u is None or not confere_senha(dados.senha, u.senha_hash):
         audita(db, dados.login[:200], "login_falha", "auth", ip=_ip(req))
+        login_limite.registra_falha(db, req, dados.login)
         raise HTTPException(401, "Usuário ou senha inválidos")
+    login_limite.zera_usuario(db, dados.login)
     audita(db, u.email, "login", "auth", ip=_ip(req))
     return {"access_token": cria_token(u), "token_type": "bearer", "perfil": u.perfil, "nome": u.nome,
             "permissoes": permissoes_de(u.perfil)}
