@@ -130,13 +130,13 @@ def _migracao(db: Session) -> str | None:
 
 @publico.post("/auth/login")
 def login(dados: LoginIn, req: Request, db: Session = Depends(get_db)):
-    login_limite.exige_liberado(db, req, dados.login)  # 429 + Retry-After antes de olhar a senha
+    reserva = login_limite.reserva(db, req, dados.login)  # incrementa com FOR UPDATE; 429 se já no teto
     u = db.scalar(select(Usuario).where(Usuario.email == dados.login, Usuario.ativo.is_(True)))
     if u is None or not confere_senha(dados.senha, u.senha_hash):
         audita(db, dados.login[:200], "login_falha", "auth", ip=_ip(req))
-        login_limite.registra_falha(db, req, dados.login)
+        login_limite.confirma_falha(db, req, reserva)
         raise HTTPException(401, "Usuário ou senha inválidos")
-    login_limite.zera_usuario(db, dados.login)
+    login_limite.confirma_sucesso(db, req, dados.login, reserva)
     audita(db, u.email, "login", "auth", ip=_ip(req))
     return {"access_token": cria_token(u), "token_type": "bearer", "perfil": u.perfil, "nome": u.nome,
             "permissoes": permissoes_de(u.perfil)}

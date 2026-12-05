@@ -172,7 +172,7 @@ jobs:
           echo "$h" | grep -qi '^x-frame-options: DENY'
           ! echo "$h" | grep -qi '^strict-transport-security:'
           hs=$(cabecalhos -H 'X-Forwarded-Proto: https' $B/dashboard)
-          echo "$hs" | grep -qi '^strict-transport-security: max-age=31536000'
+          echo "$hs" | grep -qi '^strict-transport-security: max-age=86400'
           cabecalhos -H 'X-Forwarded-Proto: https' $B/api/health | grep -qi '^strict-transport-security:'
           ! cabecalhos $B/api/health | grep -qi '^content-security-policy:'
           echo "cabeçalhos ok"

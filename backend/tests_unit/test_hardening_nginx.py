@@ -56,7 +56,7 @@ def test_hsts_so_em_https_sem_subdominios():
     mapa = re.search(r"map\s+\$sigpmf_proto\s+\$sigpmf_hsts\s*\{(.*?)\}", conf, re.S)
     assert mapa, "falta o map do HSTS"
     m = re.search(r'https\s+"max-age=(\d+)"\s*;', mapa.group(1))
-    assert m and int(m.group(1)) >= 31536000
+    assert m and int(m.group(1)) == 86400  # rampa de 1 dia; subir para 31536000 depois
     assert "includeSubDomains" not in mapa.group(1) and "preload" not in mapa.group(1)
     assert re.search(r'default\s+""\s*;', mapa.group(1))
     basicos = _ler(FRONT / "security-headers.conf")

@@ -7,6 +7,7 @@ from sqlalchemy import delete, select
 
 from app.core.config import get_settings
 from app.core.db import SessionLocal
+from app.core.login_limite import reset_aviso_ip
 from app.models.controle import Auditoria
 from app.portal_cidadao.modelos import AcessoCidadao
 from tests.conftest import SENHA
@@ -18,6 +19,7 @@ USUARIO_REAL = "leitura@aion.local"
 @pytest.fixture(autouse=True)
 def limpa_limites():
     def _limpa():
+        reset_aviso_ip()
         with SessionLocal() as db:
             db.execute(delete(AcessoCidadao).where(AcessoCidadao.tipo == "limite_login"))
             db.commit()
@@ -129,3 +131,87 @@ def test_chave_nao_guarda_login_nem_ip_em_claro(de_ip):
     assert len(linhas) == 2
     for r in linhas:
         assert len(r.chave) == 64 and "zzchave" not in r.chave and "198.51" not in r.chave
+
+
+def test_login_longo_nao_compartilha_chave_pelo_prefixo(de_ip):
+    """Dois logins com os mesmos 200 primeiros caracteres não compartilham o contador (a chave usa o valor inteiro)."""
+    prefixo = "a" * 200
+    teto = get_settings().login_max_falhas_usuario
+    c = de_ip("198.51.100.72")
+    for _ in range(teto):
+        assert _erro(c, usuario=prefixo + "um@aion.local").status_code == 401
+    assert _erro(c, usuario=prefixo + "um@aion.local").status_code == 429
+    assert _erro(c, usuario=prefixo + "dois@aion.local").status_code == 401
+
+
+def test_ip_privado_nao_bloqueia_outro_usuario(de_ip, caplog):
+    """25 falhas a partir de 172.x (faixa de FORWARDED_ALLOW_IPS) não aplicam limite por IP: o login certo de outro usuário passa."""
+    import logging
+    caplog.set_level(logging.WARNING, logger="sigpmf.login")
+    c = de_ip("172.18.0.7")
+    for i in range(25):
+        assert _erro(c, usuario=f"zzpriv{i}@aion.local").status_code == 401
+    assert c.post(LOGIN, json={"usuario": "admin@aion.local", "senha": SENHA}).status_code == 200
+    assert any("Limite de login por IP desligado" in rec.message for rec in caplog.records)
+    # o limite por usuário continua valendo nesse mesmo IP privado
+    teto = get_settings().login_max_falhas_usuario
+    for _ in range(teto):
+        assert _erro(c).status_code == 401
+    assert _erro(c).status_code == 429
+
+
+def test_sem_ip_real_tambem_ignora_limite_por_ip(de_ip):
+    """IP ilegível (o TestClient padrão usa 'testclient'): só o limite por usuário."""
+    from app.main import app
+    c = TestClient(app)  # client.host = 'testclient'
+    for i in range(25):
+        assert _erro(c, usuario=f"zzsemip{i}@aion.local").status_code == 401
+    assert c.post(LOGIN, json={"usuario": "admin@aion.local", "senha": SENHA}).status_code == 200
+
+
+def test_rajada_paralela_respeita_o_teto(client):
+    """60 falhas simultâneas no mesmo usuário: no máximo o teto (5) chega a validar a senha (401); o resto é 429."""
+    import socket
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    import httpx
+    import uvicorn
+
+    from app.main import app
+
+    teto = get_settings().login_max_falhas_usuario
+    n = 60
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    porta = sock.getsockname()[1]
+    sock.close()
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=porta, log_level="error", access_log=False))
+    t = threading.Thread(target=server.run, daemon=True)
+    t.start()
+    try:
+        for _ in range(100):
+            if server.started:
+                break
+            time.sleep(0.05)
+        assert server.started, "uvicorn não subiu"
+
+        def uma():
+            r = httpx.post(
+                f"http://127.0.0.1:{porta}/api/auth/login",
+                json={"usuario": USUARIO_REAL, "senha": "errada"},
+                timeout=30,
+            )
+            return r.status_code
+
+        with ThreadPoolExecutor(max_workers=n) as pool:
+            codes = list(pool.map(lambda _: uma(), range(n)))
+    finally:
+        server.should_exit = True
+        t.join(timeout=10)
+
+    passaram = [c for c in codes if c != 429]
+    assert all(c == 401 for c in passaram), codes
+    assert 1 <= len(passaram) <= teto, f"passaram {len(passaram)} (teto {teto}): {codes}"
+    assert codes.count(429) == n - len(passaram)
