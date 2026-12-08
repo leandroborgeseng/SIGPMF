@@ -137,8 +137,8 @@ def create_app() -> FastAPI:
                 aquecer_em_fundo()
                 # Aquece também o cache do dashboard
                 from app.api.rotas import _contagens_dashboard
-                from app.services.contagens_cache import obter
                 from app.core.db import SessionLocal
+                from app.services.contagens_cache import obter
                 db = SessionLocal()
                 try:
                     obter(db, "dashboard", _contagens_dashboard)
