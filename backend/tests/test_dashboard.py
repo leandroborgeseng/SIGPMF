@@ -24,16 +24,17 @@ def test_dashboard_200_estrutura_basica(client, tokens):
 
 def test_dashboard_cache_frio_devolve_zeros():
     """Dashboard com cache frio (None) devolve 0 em todos os campos numéricos, mantendo compatibilidade com frontend."""
+    from sqlalchemy import select
+
     from app.api.rotas import dashboard
     from app.core.db import SessionLocal
-    from app.services import contagens_cache
-    from app.models.controle import Usuario
     from app.core.security import hash_senha
-    from sqlalchemy import select
-    
+    from app.models.controle import Usuario
+    from app.services import contagens_cache
+
     # Limpa o cache para simular boot
     contagens_cache.limpa()
-    
+
     db = SessionLocal()
     try:
         # Cria usuário admin temporário
@@ -43,13 +44,12 @@ def test_dashboard_cache_frio_devolve_zeros():
                        perfil="admin", senha_hash=hash_senha("zzteste"))
             db.add(u)
             db.commit()
-        
+
         # Mock do Depends para passar o db
-        from unittest.mock import Mock
-        
+
         # Chama o endpoint diretamente (cache frio)
         resultado = dashboard(db)
-        
+
         # Verifica que todos os campos numéricos são 0 (compatível com frontend)
         assert resultado["sistemas"] == 0
         assert resultado["tabelas"] == 0
@@ -60,13 +60,13 @@ def test_dashboard_cache_frio_devolve_zeros():
         assert resultado["silver"]["inconsistencias"] == 0
         assert resultado["gold"]["cidadaos"] == 0
         assert resultado["gold"]["dados"] == 0
-        
+
         # Verifica que contagens_atualizando está True
         assert resultado["contagens_atualizando"] is True
-        
+
         # Verifica que ultima_execucao está presente (pode ser None)
         assert "ultima_execucao" in resultado
-        
+
     finally:
         # Cleanup
         if u:
