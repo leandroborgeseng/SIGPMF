@@ -22,7 +22,7 @@ def test_dashboard_200_estrutura_basica(client, tokens):
         assert isinstance(d["contagens_atualizando"], bool)
 
 
-def test_dashboard_cache_frio_devolve_zeros():
+def test_dashboard_cache_frio_devolve_zeros(monkeypatch):
     """Dashboard com cache frio (None) devolve 0 em todos os campos numéricos, mantendo compatibilidade com frontend."""
     from sqlalchemy import select
 
@@ -32,8 +32,11 @@ def test_dashboard_cache_frio_devolve_zeros():
     from app.models.controle import Usuario
     from app.services import contagens_cache
 
-    # Limpa o cache para simular boot
-    contagens_cache.limpa()
+    # Mock do obter para simular cache frio (retorna None, True)
+    def obter_mock(db, nome, calcula):
+        return None, True  # cache frio, atualizando
+
+    monkeypatch.setattr(contagens_cache, "obter", obter_mock)
 
     db = SessionLocal()
     try:
@@ -45,9 +48,7 @@ def test_dashboard_cache_frio_devolve_zeros():
             db.add(u)
             db.commit()
 
-        # Mock do Depends para passar o db
-
-        # Chama o endpoint diretamente (cache frio)
+        # Chama o endpoint diretamente (cache frio mockado)
         resultado = dashboard(db)
 
         # Verifica que todos os campos numéricos são 0 (compatível com frontend)
