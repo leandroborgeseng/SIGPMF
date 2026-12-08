@@ -163,16 +163,17 @@ def _contagens_dashboard(db: Session) -> dict:
 def dashboard(db: Session = Depends(get_db)):
     from app.services import contagens_cache
     contagens, atualizando = contagens_cache.obter(db, "dashboard", _contagens_dashboard)
-    # cache frio (sem retrato): devolve None, nunca 0 — zero parece perda de dados. A thread de fundo já está
+    # cache frio (sem retrato): devolve 0, mantém compatibilidade com frontend. A thread de fundo já está
     # calculando; recalcular de forma bloqueante na requisição seria o COUNT(*) pesado que o cache existe para evitar.
+    # contagens_atualizando=True informa que os valores vão mudar quando o cache terminar.
     ult = db.scalar(select(Execucao).order_by(Execucao.id.desc()).limit(1))
     if contagens is None:
-        # Mesmo comportamento de /api/conectores com cache frio: campos numéricos saem null
+        # Contrato compatível: 0 não quebra frontend (valor.toLocaleString funciona), e d.sistemas === 0 cai no estado vazio
         return {
-            "sistemas": None, "tabelas": None,
-            "bronze": {"registros": None},
-            "silver": {"cidadaos": None, "vinculos": None, "pendentes": None, "inconsistencias": None},
-            "gold": {"cidadaos": None, "dados": None},
+            "sistemas": 0, "tabelas": 0,
+            "bronze": {"registros": 0},
+            "silver": {"cidadaos": 0, "vinculos": 0, "pendentes": 0, "inconsistencias": 0},
+            "gold": {"cidadaos": 0, "dados": 0},
             "ultima_execucao": _exec(ult) if ult else None,
             "contagens_atualizando": True,
         }
