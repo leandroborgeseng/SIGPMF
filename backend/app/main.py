@@ -131,10 +131,19 @@ def create_app() -> FastAPI:
             aquecer()
         except Exception as exc:  # noqa: BLE001
             log.warning("catálogo do chat não aqueceu: %s", type(exc).__name__)
-        if s.app_env != "test":  # aquece o retrato das contagens de /api/conectores em fundo (não bloqueia o boot)
+        if s.app_env != "test":  # aquece o retrato das contagens de /api/conectores e /api/dashboard em fundo (não bloqueia o boot)
             try:
                 from app.services.contagens_cache import aquecer_em_fundo
                 aquecer_em_fundo()
+                # Aquece também o cache do dashboard
+                from app.api.rotas import _contagens_dashboard
+                from app.services.contagens_cache import obter
+                from app.core.db import SessionLocal
+                db = SessionLocal()
+                try:
+                    obter(db, "dashboard", _contagens_dashboard)
+                finally:
+                    db.close()
             except Exception as exc:  # noqa: BLE001
                 log.warning("aquecer contagens falhou: %s", type(exc).__name__)
         yield
