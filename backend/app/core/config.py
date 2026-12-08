@@ -1,5 +1,6 @@
 """Configuração estruturada lida do ambiente (nenhum segredo tem valor padrão)."""
 import os
+import re
 from functools import lru_cache
 
 from pydantic import Field, SecretStr, field_validator
@@ -9,12 +10,13 @@ VERSION = "0.1.0"
 
 
 def _commit_sha() -> str | None:
-    """Lê SOURCE_COMMIT (Coolify) ou COMMIT_SHA (outros), trunca para 7-40 hex. None quando ausente ou inválido."""
-    sha = os.environ.get("SOURCE_COMMIT") or os.environ.get("COMMIT_SHA") or ""
-    sha = sha.strip()
-    if not sha or not all(c in "0123456789abcdefABCDEF" for c in sha):
-        return None
-    return sha[:40] if len(sha) <= 40 else sha[:40]
+    """SHA do commit em execução: SOURCE_COMMIT (Coolify), senão GIT_SHA, senão SIGPMF_BUILD_SHA.
+    Validação alinhada com releitura_deploy.sha_deploy(): só hex de 7 a 40 caracteres."""
+    for var in ("SOURCE_COMMIT", "GIT_SHA", "SIGPMF_BUILD_SHA"):
+        valor = (os.environ.get(var) or "").strip().lower()
+        if re.fullmatch(r"[0-9a-f]{7,40}", valor):
+            return valor
+    return None
 
 
 def _inteiro_ou_padrao(v, padrao: int, minimo: int, maximo: int) -> int:
