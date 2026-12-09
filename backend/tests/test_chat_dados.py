@@ -98,7 +98,7 @@ def test_pergunta_valida_executa_e_devolve_metadados(client, tokens, db, monkeyp
         b = r.json()
         assert b["consulta"] == "ultima_carga" and b["estado"] == "ok"
         assert b["fonte"] == "SIL" and b["filtros"] == {"fonte": "SIL"}
-        assert b["carga_em"].startswith("2026-11-02T15:30:00")
+        assert b["carga_em"].startswith("2026-11-02T15:30:00+00:00")
         assert b["numeros"] == {"lidos": 17, "novos": 4, "atualizados": 2, "ignorados": 1}
         assert b["resposta"] == "A última carga da SIL leu 17 registros."
         assert CPF_FALSO not in r.text
@@ -128,7 +128,7 @@ def test_empresas_na_ultima_carga_so_contagem(client, tokens, db, monkeypatch):
         total = db.scalar(text("SELECT count(*) FROM silver.empresas_sil"))
         assert b["estado"] == "ok" and b["consulta"] == "empresas_ultima_carga"
         assert b["numeros"] == {"empresas": int(total)} and b["fonte"] == "SIL"
-        assert b["carga_em"].startswith("2026-11-02T15:30:00")
+        assert b["carga_em"].startswith("2026-11-02T15:30:00+00:00")
         assert NOME_EMPRESA not in r.text and "00000000000191" not in r.text
         assert NOME_EMPRESA not in json.dumps(chamadas[1]["mensagens"])
     finally:

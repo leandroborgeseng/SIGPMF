@@ -107,7 +107,7 @@ def _iso(d: datetime | None) -> str | None:
         return None
     if d.tzinfo is None:
         d = d.replace(tzinfo=UTC)
-    return d.isoformat()
+    return d.astimezone(UTC).isoformat()
 
 
 def _base(consulta: str, fonte_id: str, ex: Execucao | None, estado: str, numeros: dict | None) -> Agregado:
