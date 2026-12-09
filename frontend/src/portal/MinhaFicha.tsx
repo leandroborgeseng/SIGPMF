@@ -51,13 +51,44 @@ export const fichaDemonstracao: FichaVista = {
     imoveis: [{ codi: 'demo-imovel', inscricao: 'EXEMPLO-001', complemento: 'Rua de Exemplo, 100', endereco: 'Rua de Exemplo, 100 · Franca/SP', ativo: true, desde: '2020-01-01', ate: null }],
     lancamentos: [{ exercicio: 2026, tributo: 'IPTU', parcela: 10, vencimento: '2026-10-15', valor: 182.4, situacao: 'vencido' }],
     dividas: [{ ano: 2024, saldo: 95, em_aberto: true, origem: 'IPTU — imóvel EXEMPLO-001' }],
-    empresas: [],
+    empresas: [{ ccm: 99999, nome: 'Empresa de Demonstração', documento: '**.***.***/****-**', possui_debito: false }],
   },
-  saude: { totais: { atendimentos: 0, vacinas: 0 }, proximos: [], atendimentos: [], vacinas: [] },
-  educacao: { matriculas: [] },
-  cemiterio: { titular: [], autorizado: [], leilao: [], sepultamento: [] },
-  genealogia: { estado: 'indisponivel', parentes: [] },
-  linha: { eventos: [] },
+  saude: { 
+    totais: { atendimentos: 1, vacinas: 1 }, 
+    proximos: [{ data: '2026-12-20', unidade: 'UBS de Exemplo', especialidade: 'Clínica Geral' }], 
+    atendimentos: [{ data: '2026-10-15', unidade: 'UBS de Exemplo', especialidade: 'Clínica Geral' }], 
+    vacinas: [{ data: '2026-09-10', vacina: 'Influenza', dose: '1ª dose', unidade: 'UBS de Exemplo' }] 
+  },
+  educacao: { 
+    matriculas: [{ 
+      inativo: false, 
+      matricula_atual: { escola: 'Escola Municipal de Exemplo', unidade: 'EM Exemplo', turma: '5º Ano A', inativa: false, data_alteracao: '2026-02-01' }, 
+      historico: [] 
+    }] 
+  },
+  cemiterio: { 
+    titular: [{ cemiterio: 'Cemitério de Exemplo', quadra: '10', sepultura: '25', ativo: true }], 
+    autorizado: [], 
+    leilao: [], 
+    sepultamento: [] 
+  },
+  genealogia: { 
+    estado: 'ok', 
+    parentes: [
+      { nome: 'Mãe de Demonstração', parentesco: 'mãe' },
+      { nome: 'Pai de Demonstração', parentesco: 'pai' },
+      { nome: 'Irmã de Demonstração', parentesco: 'irmã' }
+    ] 
+  },
+  linha: { 
+    eventos: [
+      { data: '2026-11-20', area: 'impostos', titulo: 'Imóvel vinculado', fonte: 'IPTU' },
+      { data: '2026-10-15', area: 'saude', titulo: 'Consulta realizada', fonte: 'SAUDE' },
+      { data: '2026-09-10', area: 'saude', titulo: 'Vacina aplicada', fonte: 'SAUDE' },
+      { data: '2026-02-01', area: 'familia', titulo: 'Matrícula escolar', fonte: 'EDUCACAO' },
+      { data: '2020-01-01', area: 'impostos', titulo: 'Posse de imóvel iniciada', fonte: 'IPTU' }
+    ] 
+  },
   fontes: { carregadas: { vacinas: true, consultas: true, agendamentos: true, imoveis: true, lancamentos: true, dividas: true, empresas: true, educacao: true, cemiterio: true } },
   leituras: { cadastro: 'ok', tributario: 'ok', saude: 'ok', educacao: 'ok', cemiterio: 'ok', genealogia: 'ok', linha: 'ok', fontes: 'ok' },
 }
