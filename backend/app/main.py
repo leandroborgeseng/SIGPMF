@@ -1,4 +1,5 @@
 import logging
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -104,6 +105,24 @@ def iniciar_agenda():
     return a
 
 
+def _aquecer_dashboard_em_fundo() -> threading.Thread:
+    """Boot: calcula o retrato do dashboard numa thread, para a 1ª abertura já achar as contagens."""
+    def _roda():
+        from app.api.rotas import _contagens_dashboard
+        from app.core.db import SessionLocal
+        from app.services.contagens_cache import obter
+        db = SessionLocal()
+        try:
+            obter(db, "dashboard", _contagens_dashboard)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("aquecer dashboard: %s", type(exc).__name__)
+        finally:
+            db.close()
+    t = threading.Thread(target=_roda, daemon=True, name="contagens-aquecer-dashboard")
+    t.start()
+    return t
+
+
 def create_app() -> FastAPI:
     s = get_settings()
     if s.app_env != "test" and s.segredo_chave_hash_ok() is None:  # PR-03: sem o segredo do HMAC não sobe
@@ -131,10 +150,12 @@ def create_app() -> FastAPI:
             aquecer()
         except Exception as exc:  # noqa: BLE001
             log.warning("catálogo do chat não aqueceu: %s", type(exc).__name__)
-        if s.app_env != "test":  # aquece o retrato das contagens de /api/conectores em fundo (não bloqueia o boot)
+        if s.app_env != "test":  # aquece o retrato das contagens de /api/conectores e /api/dashboard em fundo (não bloqueia o boot)
             try:
                 from app.services.contagens_cache import aquecer_em_fundo
                 aquecer_em_fundo()
+                # Aquece também o cache do dashboard em thread de fundo (não atrasa /health)
+                _aquecer_dashboard_em_fundo()
             except Exception as exc:  # noqa: BLE001
                 log.warning("aquecer contagens falhou: %s", type(exc).__name__)
         yield

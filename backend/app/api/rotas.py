@@ -24,7 +24,7 @@ from app.api.schemas import (
 from app.connectors.sqlserver.connector import ConfigSqlServer, SqlServerConnector
 from app.connectors.sqlserver.politicas import TabelaRecusada, politica
 from app.core.audit import audita
-from app.core.config import VERSION, get_settings
+from app.core.config import VERSION, _commit_sha, get_settings
 from app.core.db import get_db
 from app.core.permissoes import permissoes_de
 from app.core.security import ADMIN, CARGA, confere_senha, cria_token, hash_senha, usuario_atual
@@ -112,8 +112,8 @@ def health(db: Session = Depends(get_db)):
     try:
         db.execute(text("select 1"))
     except Exception:  # noqa: BLE001
-        return JSONResponse(status_code=503, content={"status": "erro", "db": "down", "versao": VERSION, "migracao": None})
-    return {"status": "ok", "db": "ok", "versao": VERSION, "migracao": _migracao(db)}
+        return JSONResponse(status_code=503, content={"status": "erro", "db": "down", "versao": VERSION, "migracao": None, "commit": _commit_sha()})
+    return {"status": "ok", "db": "ok", "versao": VERSION, "migracao": _migracao(db), "commit": _commit_sha()}
 
 
 def _migracao(db: Session) -> str | None:
@@ -144,11 +144,10 @@ def me(u: Usuario = Depends(usuario_atual)):
 
 
 # ---------- Dashboard ----------
-@api.get("/dashboard")
-def dashboard(db: Session = Depends(get_db)):
+def _contagens_dashboard(db: Session) -> dict:
+    """Contagens pesadas do dashboard (só SELECT no Postgres), lidas pelo contagens_cache."""
     def n(m):
         return db.scalar(select(func.count()).select_from(m)) or 0
-    ult = db.scalar(select(Execucao).order_by(Execucao.id.desc()).limit(1))
     return {
         "sistemas": n(Sistema), "tabelas": n(TabelaCatalogo),
         # #35: linha SEI reclassificada para restrito não aparece nem na contagem (mesmo filtro dos indicadores)
@@ -157,7 +156,31 @@ def dashboard(db: Session = Depends(get_db)):
         "silver": {"cidadaos": n(Cidadao), "vinculos": n(Vinculo), "pendentes": n(CorrelacaoPendente),
                    "inconsistencias": n(Inconsistencia)},
         "gold": {"cidadaos": n(CidadaoSistemas), "dados": n(DadoGold)},
+    }
+
+
+@api.get("/dashboard")
+def dashboard(db: Session = Depends(get_db)):
+    from app.services import contagens_cache
+    contagens, atualizando = contagens_cache.obter(db, "dashboard", _contagens_dashboard)
+    # cache frio (sem retrato): devolve 0, mantém compatibilidade com frontend. A thread de fundo já está
+    # calculando; recalcular de forma bloqueante na requisição seria o COUNT(*) pesado que o cache existe para evitar.
+    # contagens_atualizando=True informa que os valores vão mudar quando o cache terminar.
+    ult = db.scalar(select(Execucao).order_by(Execucao.id.desc()).limit(1))
+    if contagens is None:
+        # Contrato compatível: 0 não quebra frontend (valor.toLocaleString funciona), e d.sistemas === 0 cai no estado vazio
+        return {
+            "sistemas": 0, "tabelas": 0,
+            "bronze": {"registros": 0},
+            "silver": {"cidadaos": 0, "vinculos": 0, "pendentes": 0, "inconsistencias": 0},
+            "gold": {"cidadaos": 0, "dados": 0},
+            "ultima_execucao": _exec(ult) if ult else None,
+            "contagens_atualizando": True,
+        }
+    return {
+        **contagens,
         "ultima_execucao": _exec(ult) if ult else None,
+        "contagens_atualizando": atualizando,
     }
 
 
