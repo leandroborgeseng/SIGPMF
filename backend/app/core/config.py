@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     admin_email: str | None = Field(None, alias="ADMIN_EMAIL")
     admin_password: str | None = Field(None, alias="ADMIN_PASSWORD")
     revelar_motivo_min: int = Field(10, alias="REVELAR_MOTIVO_MIN", ge=1)
+    # Limite de falhas do POST /auth/login (janela deslizante persistida no banco, por usuário e por IP). Os padrões valem sem env.
+    login_max_falhas_usuario: int = Field(5, alias="LOGIN_MAX_FALHAS_USUARIO", ge=1, le=1000)
+    login_max_falhas_ip: int = Field(20, alias="LOGIN_MAX_FALHAS_IP", ge=1, le=10000)
+    login_janela_min: int = Field(15, alias="LOGIN_JANELA_MIN", ge=1, le=1440)
     revelar_cpf_segundos: int = Field(60, alias="REVELAR_CPF_SEGUNDOS", ge=5)
     docs_habilitado: bool = Field(False, alias="DOCS_HABILITADO")
     cpf_reveal_perfis: str = Field("admin_lgpd", alias="CPF_REVEAL_PERFIS")

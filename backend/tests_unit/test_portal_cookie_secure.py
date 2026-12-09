@@ -203,3 +203,43 @@ def test_logout_repete_o_secure_da_requisicao(abrir, smtp, via):
         saida = client.post("/api/portal/sair", headers={"X-Portal-CSRF": me.json()["csrf"]})
         assert saida.status_code == 200, saida.text
         assert _secure(saida)
+
+
+def _proxies_do_compose() -> str:
+    """Valor que o compose de produção entrega ao uvicorn (FORWARDED_ALLOW_IPS)."""
+    import re
+    from pathlib import Path
+
+    import yaml
+    compose = yaml.safe_load((Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8"))
+    bruto = str(compose["services"]["backend"]["environment"]["FORWARDED_ALLOW_IPS"])
+    m = re.fullmatch(r"\$\{FORWARDED_ALLOW_IPS:-([^}]*)\}", bruto)
+    return m.group(1) if m else bruto
+
+
+@pytest.mark.parametrize("via", ["acesso-teste", "confirmar"])
+def test_compose_nginx_na_rede_interna_liga_secure_com_https(abrir, smtp, via):
+    """O peer do backend em produção é o nginx na rede do compose (faixa privada do Docker): https repassado vale."""
+    novo, admin = abrir
+    with novo(client=("172.18.0.7", 40000), proxy=_proxies_do_compose(), headers={"X-Forwarded-Proto": "https"}) as client:
+        assert _secure(_entrar(client, via, admin, smtp))
+
+
+def test_compose_origem_publica_nao_liga_secure_nem_vira_cliente(abrir, smtp):
+    novo, admin = abrir
+    with novo(client=("203.0.113.50", 443), proxy=_proxies_do_compose(),
+              headers={"X-Forwarded-Proto": "https", "X-Forwarded-For": "198.51.100.9"}) as client:
+        assert not _secure(_entrar(client, "acesso-teste", admin, smtp))
+
+
+def test_compose_ip_real_vem_do_x_forwarded_for_do_proxy_interno(abrir, smtp):
+    """nginx anexa o peer (Traefik) ao XFF; o uvicorn pula os confiáveis e o limite por IP enxerga o cliente final."""
+    from fastapi import Request
+    novo, _admin = abrir
+    with novo(client=("172.18.0.7", 40000), proxy=_proxies_do_compose(),
+              headers={"X-Forwarded-Proto": "https", "X-Forwarded-For": "198.51.100.9, 172.19.0.3"}) as client:
+        def ip_teste(req: Request):
+            return {"ip": req.client.host}
+
+        client.app.app.add_api_route("/api/_ip_teste", ip_teste, methods=["GET"])
+        assert client.get("/api/_ip_teste").json() == {"ip": "198.51.100.9"}
