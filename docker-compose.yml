@@ -72,6 +72,16 @@ services:
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
       # SHA do deploy (o Coolify só repassa se declarado): marcador de uso único da releitura no boot. Vazio = sem SHA.
       SOURCE_COMMIT: ${SOURCE_COMMIT:-}
+      # Backup pg_dump antes do alembic (docs/OPERATIONS.md). Vazio = desligado. O Coolify só repassa se declarado.
+      SIGPMF_BACKUP_B2: ${SIGPMF_BACKUP_B2:-}
+      SIGPMF_BACKUP_B2_KEY_ID: ${SIGPMF_BACKUP_B2_KEY_ID:-}
+      SIGPMF_BACKUP_B2_APPLICATION_KEY: ${SIGPMF_BACKUP_B2_APPLICATION_KEY:-}
+      SIGPMF_BACKUP_B2_BUCKET: ${SIGPMF_BACKUP_B2_BUCKET:-}
+      SIGPMF_BACKUP_B2_ENDPOINT: ${SIGPMF_BACKUP_B2_ENDPOINT:-}
+      SIGPMF_BACKUP_B2_REGION: ${SIGPMF_BACKUP_B2_REGION:-}
+      SIGPMF_BACKUP_B2_PREFIX: ${SIGPMF_BACKUP_B2_PREFIX:-}
+      SIGPMF_BACKUP_B2_TIMEOUT_S: ${SIGPMF_BACKUP_B2_TIMEOUT_S:-}
+      SIGPMF_BACKUP_DIR: ${SIGPMF_BACKUP_DIR:-}
       # Releitura de uso único no boot (docs/OPERATIONS.md). Vazio = nada acontece; remova o valor depois de concluída.
       SIGPMF_RELEITURA_FONTE: ${SIGPMF_RELEITURA_FONTE:-}
     volumes:
@@ -87,7 +97,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 12
-      start_period: 20s
+      # 20s com o backup desligado. SIGPMF_BACKEND_START_PERIOD cobre dump+envio quando o backup está ligado.
+      start_period: ${SIGPMF_BACKEND_START_PERIOD:-20s}
 
   frontend:
     build:
