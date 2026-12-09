@@ -1,10 +1,22 @@
 """Configuração estruturada lida do ambiente (nenhum segredo tem valor padrão)."""
+import os
+import re
 from functools import lru_cache
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 VERSION = "0.1.0"
+
+
+def _commit_sha() -> str | None:
+    """SHA do commit em execução: SOURCE_COMMIT (Coolify), senão GIT_SHA, senão SIGPMF_BUILD_SHA.
+    Validação alinhada com releitura_deploy.sha_deploy(): só hex de 7 a 40 caracteres."""
+    for var in ("SOURCE_COMMIT", "GIT_SHA", "SIGPMF_BUILD_SHA"):
+        valor = (os.environ.get(var) or "").strip().lower()
+        if re.fullmatch(r"[0-9a-f]{7,40}", valor):
+            return valor
+    return None
 
 
 def _inteiro_ou_padrao(v, padrao: int, minimo: int, maximo: int) -> int:
@@ -30,6 +42,10 @@ class Settings(BaseSettings):
     admin_email: str | None = Field(None, alias="ADMIN_EMAIL")
     admin_password: str | None = Field(None, alias="ADMIN_PASSWORD")
     revelar_motivo_min: int = Field(10, alias="REVELAR_MOTIVO_MIN", ge=1)
+    # Limite de falhas do POST /auth/login (janela deslizante persistida no banco, por usuário e por IP). Os padrões valem sem env.
+    login_max_falhas_usuario: int = Field(5, alias="LOGIN_MAX_FALHAS_USUARIO", ge=1, le=1000)
+    login_max_falhas_ip: int = Field(20, alias="LOGIN_MAX_FALHAS_IP", ge=1, le=10000)
+    login_janela_min: int = Field(15, alias="LOGIN_JANELA_MIN", ge=1, le=1440)
     revelar_cpf_segundos: int = Field(60, alias="REVELAR_CPF_SEGUNDOS", ge=5)
     docs_habilitado: bool = Field(False, alias="DOCS_HABILITADO")
     cpf_reveal_perfis: str = Field("admin_lgpd", alias="CPF_REVEAL_PERFIS")

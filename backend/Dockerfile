@@ -3,7 +3,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# requirements.txt é o lock completo (gerado de requirements.in): --no-deps garante que nada fora dele seja resolvido na hora.
+RUN pip install --no-cache-dir --no-deps -r requirements.txt && pip check
 COPY . .
 RUN useradd -r -u 10001 sigpmf && chown -R sigpmf /app
 USER sigpmf

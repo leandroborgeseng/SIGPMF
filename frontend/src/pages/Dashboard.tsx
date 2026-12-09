@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, dataHoraBR } from '../api'
 import { useAuth } from '../auth'
@@ -9,17 +9,43 @@ type Exec = { tipo: string; status: string; iniciado_em: string; finalizado_em: 
 type Dash = {
   sistemas: number; bronze: { registros: number }; silver: { cidadaos: number; pendentes: number }
   ultima_execucao: Exec | null
+  contagens_atualizando?: boolean
 }
+
+const INTERVALO_POLLING_MS = 3000  // 3 segundos
+const MAX_TENTATIVAS = 10  // máximo 30 segundos de polling
 
 export default function Dashboard() {
   const { sessao } = useAuth()
   const [d, setD] = useState<Dash | null>(null)
   const [erro, setErro] = useState(false)
+  const tentativasRef = useRef(0)
+  const timeoutRef = useRef<NodeJS.Timeout>()
+
   const carregar = useCallback(() => {
-    setErro(false); setD(null)
-    api<Dash>('/dashboard').then(setD).catch(() => setErro(true))
+    setErro(false)
+    api<Dash>('/dashboard').then((resposta) => {
+      setD(resposta)
+      // Se contagens_atualizando é true e ainda não há valores reais (cache frio),
+      // busca novamente após alguns segundos, com limite de tentativas
+      if (resposta.contagens_atualizando && resposta.sistemas === 0 && tentativasRef.current < MAX_TENTATIVAS) {
+        tentativasRef.current += 1
+        timeoutRef.current = setTimeout(carregar, INTERVALO_POLLING_MS)
+      } else {
+        tentativasRef.current = 0
+      }
+    }).catch(() => setErro(true))
   }, [])
-  useEffect(carregar, [carregar])
+
+  useEffect(() => {
+    carregar()
+    return () => {
+      if (timeoutRef.current) clearTimeout(timeoutRef.current)
+    }
+  }, [carregar])
+
+  // Cache frio (contagens_atualizando=true e sistemas=0): mostra carregamento, não estado vazio
+  const cacheFrio = d?.contagens_atualizando && d.sistemas === 0
 
   return (
     <section aria-labelledby="t-dash">
@@ -30,7 +56,7 @@ export default function Dashboard() {
       </header>
       {sessao?.perfil === 'admin' && <Recursos />}
       {erro ? <Erro texto="Não foi possível carregar os indicadores. Tente novamente em instantes." onRetry={carregar} />
-        : !d ? <Esqueleto linhas={4} />
+        : !d || cacheFrio ? <Esqueleto linhas={4} />
         : d.sistemas === 0 ? (
           <div className="vazio">
             <p>Nenhuma fonte de dados cadastrada ainda. Cadastre o primeiro conector para começar a importar dados.</p>

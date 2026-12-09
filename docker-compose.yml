@@ -66,6 +66,10 @@ services:
       SIGPMF_SRC_SEI_USAR_HOMOLOGACAO: ${SIGPMF_SRC_SEI_USAR_HOMOLOGACAO:-}
       SIGPMF_SRC_SEI_CARGA_LIBERADA: ${SIGPMF_SRC_SEI_CARGA_LIBERADA:-}
       SIGPMF_SRC_SEI_MAX_PAGINAS_POR_EXECUCAO: ${SIGPMF_SRC_SEI_MAX_PAGINAS_POR_EXECUCAO:-}
+      # Redes de quem pode mandar X-Forwarded-Proto/-For ao uvicorn (--proxy-headers). O backend não publica porta: o único
+      # peer possível é o nginx do frontend na rede interna do compose, então só faixas privadas (loopback, Docker, Coolify).
+      # Nunca "*": cliente de fora poderia forjar https (cookie Secure) e o IP do limite de login. Pode ser sobrescrito pela env.
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
       # SHA do deploy (o Coolify só repassa se declarado): marcador de uso único da releitura no boot. Vazio = sem SHA.
       SOURCE_COMMIT: ${SOURCE_COMMIT:-}
       # Releitura de uso único no boot (docs/OPERATIONS.md). Vazio = nada acontece; remova o valor depois de concluída.

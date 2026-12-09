@@ -8,6 +8,8 @@
 | HTTP_PORT | porta publicada do frontend |
 | POSTGRES_DB / POSTGRES_USER / POSTGRES_PASSWORD | banco interno (sem porta no host) |
 | JWT_SECRET / JWT_EXPIRA_MINUTOS | assinatura e validade do token |
+| LOGIN_MAX_FALHAS_USUARIO / LOGIN_MAX_FALHAS_IP / LOGIN_JANELA_MIN | limite de falhas do `POST /api/auth/login` (opcionais; padrão 5 por usuário, 20 por IP, janela de 15 min) |
+| FORWARDED_ALLOW_IPS | redes de quem pode mandar `X-Forwarded-*` ao uvicorn. O compose já define o padrão (loopback + faixas privadas do Docker/Coolify); nunca `*` |
 | SIGPMF_CHAVE_HASH_SEGREDO | **obrigatório fora de `APP_ENV=test`** (mínimo 32 caracteres; gere com `openssl rand -hex 32`). Segredo do HMAC-SHA256 da `chave_hash` da prata do modelo (`silver.procedencia_valor`, `silver.cidadao_empresa`). Sem ele o backend não sobe e a prata do modelo não calcula chave. Nunca vai para log nem para o `repr` da configuração. Trocar o segredo muda todas as chaves: só com recálculo planejado |
 | ADMIN_EMAIL / ADMIN_PASSWORD | primeiro admin (criado só se não houver usuários) |
 | CPF_REVEAL_PERFIS | perfis que revelam CPF (padrão `admin_lgpd`) |
@@ -435,3 +437,23 @@ O mesmo vale para qualquer outra fonte da educação (`--fonte <nome>`).
   `ajustar` segue verdadeiro e só entram com `CONTAGENS_ATIVAS`. Q-A5 (Central) e Q9 (CadastroUnico) são
   selecionadas, mas ficam `desligada` sem conectar (`base_fora_da_lista`). A Q10 (DBSENIOR) roda: desde o PR 98
   o banco está em `BASES_PERMITIDAS` e `ajustar` continua falso.
+
+## Dependências Python (lock)
+- `backend/requirements.in` lista só as dependências diretas (as mesmas versões que já rodavam em produção, com `opentelemetry-api==1.45.3`). `backend/requirements.txt` é o **lock completo** (todas as transitivas fixadas) e é o que o Dockerfile e o CI instalam (`pip install --no-deps -r ... && pip check`). `requirements-dev.in/.txt` acrescenta pytest e ruff, limitado pelo lock de runtime.
+- O lock foi gerado com `uv 0.13.8` e `--exclude-newer 2026-12-04T15:50:00-03:00` (instante do deploy do #123): as versões coincidem uma a uma com o ambiente que o Tester instalou do mesmo pin. Sem upgrade oportunista.
+- Regerar (só quando alguém decidir subir uma versão; o CI compara o lock com o que o `uv` gera dos `.in`):
+  `cd backend && uv pip compile requirements.in --python-version 3.12 --exclude-newer <data> -o requirements.txt` e
+  `uv pip compile requirements-dev.in -c requirements.txt --python-version 3.12 --exclude-newer <data> -o requirements-dev.txt`
+  (use a mesma `<data>` nos dois e no passo "Lock reproduzível" do CI).
+- O job `pip-audit` do CI roda `pip-audit --no-deps --disable-pip` nos dois locks. Se uma CVE nova aparecer, o job fica vermelho: documente aqui e decida o upgrade com o Tech Lead; não suba versão sem avisar. CVEs conhecidas hoje: nenhuma (04/12/2026).
+
+## Proxy, cookie Secure, HSTS e CSP
+- O Coolify/Traefik termina o TLS e o nginx do frontend repassa o esquema original ao backend: `X-Forwarded-Proto` vale só se for `http` ou `https`; ausente ou outro valor cai no `$scheme` da conexão (map `$sigpmf_proto` em `frontend/nginx.conf`).
+- O backend sobe com `uvicorn --proxy-headers` e só confia em `X-Forwarded-*` de `FORWARDED_ALLOW_IPS`, que o compose define como loopback + faixas privadas (o backend não publica porta, então o único peer é o nginx na rede interna). Com isso o cookie `franca_cidadao` ganha `Secure` quando a conexão original é HTTPS e `request.client.host` passa a ser o IP real do cliente (antes era o IP do nginx para todos): o limite por IP do portal e o do login agora separam clientes de verdade.
+- HSTS (`max-age=86400`, 1 dia, sem `includeSubDomains`/`preload`, porque o domínio é compartilhado) só sai quando o esquema original é HTTPS. É uma rampa: depois de confirmar que não resta HTTP no domínio, subir para `max-age=31536000` em `frontend/nginx.conf` (map `$sigpmf_hsts`). CSP em `frontend/security-csp.conf`, só nas páginas do SPA (`/` e `/assets/`): `default-src 'self'`, `script-src 'self'`, `style-src 'self' 'unsafe-inline'` (o React usa `style=""`), `img-src`/`font-src` com `data:`, `connect-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`.
+- Validação: `scripts/check_csp_dist.py` no CI (sem script inline, eval nem recurso externo no build); curl dos cabeçalhos no job docker do CI; em 04/12/2026, Chrome headless nas 25 rotas do SPA com a CSP em modo bloqueio e a API simulada: 0 violações. Dados reais podem exercitar telas não cobertas: se aparecer bloqueio, o console mostra `violates the following Content Security Policy`. Para só observar, troque o nome do cabeçalho em `security-csp.conf` por `Content-Security-Policy-Report-Only` e reimplante o frontend.
+
+## Limite de falhas no login
+`POST /api/auth/login` reserva a vaga **antes** de validar a senha (insert + `SELECT … FOR UPDATE` na mesma transação, uma linha por usuário e, se couber, por IP). Assim uma rajada paralela não ultrapassa o teto. Só falha de credencial permanece no contador: no sucesso a vaga do usuário é zerada e a do IP, se houver, é desfeita. Teto: 5 por usuário e 20 por IP, janela de 15 min (`LOGIN_MAX_FALHAS_*` / `LOGIN_JANELA_MIN`). Persistido em `controle.portal_acessos` (tipo `limite_login`, sem migração). A chave é um HMAC do identificador **inteiro** (sem truncar em 200 caracteres); nada fica em claro. No teto responde `429` com `Retry-After` (segundos) mesmo para a senha certa. A auditoria grava `login_falha` a cada erro e `login_bloqueado` uma vez por bloqueio (`por: usuario|ip`). O bloqueio por usuário vale de qualquer origem: quem errar a senha de um colega pode travar a conta dele por até 15 min.
+O limite por IP **só vale quando o `request.client.host` é um IP público**. Se o endereço visto for de proxy ou estiver nas faixas de `FORWARDED_ALLOW_IPS` (padrão: loopback e redes privadas), ou se o IP real não chegar (todo mundo aparece com o IP do nginx), o limite por IP é ignorado — vale só o do usuário — e o backend registra um WARNING uma vez no processo. Isso evita um lockout global de 15 min.
+

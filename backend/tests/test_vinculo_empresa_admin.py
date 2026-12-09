@@ -72,7 +72,7 @@ def test_migracao_0057_e_a_unica_ponta_e_so_aditiva():
     for proibido in ("DROP ", "DELETE ", "TRUNCATE", "UPDATE "):
         assert proibido not in maius
     heads = ScriptDirectory.from_config(alembic_cfg()).get_heads()
-    assert heads == ["0057"]
+    assert heads == ["0058"]  # 0058 é a ponta após PR #124 (índice GIN para busca por nome)
 
 
 def test_nao_admin_recebe_403_e_cnpj_invalido_e_recusado(client, tokens, db):
