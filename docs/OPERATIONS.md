@@ -32,17 +32,76 @@
 | CARGA_INCREMENTAL_MARGEM_H | a incremental lê desde a maior data de alteração já gravada na bronze menos esta margem (padrão 24 h) |
 | AGENDA_ESPERA_MAX_H | quanto a agenda espera uma carga terminar antes de seguir (padrão 20 h) |
 | SMTP_HOST / SMTP_PORT / SMTP_USUARIO / SMTP_SENHA / SMTP_STARTTLS / ALERTA_DE / ALERTA_PARA | e-mail de alerta quando uma carga da agenda falha (opcional; sem `SMTP_HOST` só fica na tela e na auditoria) |
+| SIGPMF_BACKUP_B2 | `true` faz `pg_dump` custom e envia ao B2 antes do `alembic upgrade head`. Ausente ou qualquer outro valor deixa desligado (o boot de hoje). Variáveis e a falha estão em "Backup automático, antes da migração" |
 
 ## Prata do modelo (PR-03, migração 0030)
 - **Antes do deploy:** crie `SIGPMF_CHAVE_HASH_SEGREDO` no ambiente (Coolify/Railway). Sem ela o backend recusa subir.
 - **Downgrade da 0030 é destrutivo (R2 do QA #48):** apaga as tabelas `silver.procedencia_valor` (origem/procedência dos valores), `silver.cidadao_empresa` e `silver.empresa`, e as colunas novas de `silver.vinculos`. Faça backup antes e não rode o downgrade em produção sem decisão do Tech Lead/Leandro; os dados só voltam reprocessando a bronze.
 
 ## Backup e restore
+
+### Manual
 ```bash
 docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > backups/sigpmf-$(date +%F).dump
 docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists' < backups/ARQUIVO.dump
 ```
 `backups/` está no `.gitignore`. O volume `pgdata` persiste entre `down`/`up` (não use `down -v` em produção).
+
+O `pg_restore --clean` do comando manual apaga objetos no banco em que roda. No banco de produção, só com decisão do Leandro.
+
+### Automático, antes da migração (B2)
+
+O boot do backend roda `python -m scripts.backup_antes_migracao` e, só com saída 0, `alembic upgrade head` (`backend/Dockerfile`). O backup fica desligado até `SIGPMF_BACKUP_B2` ser exatamente `true` (maiúsculas não importam; `1`, `yes` e vazio deixam desligado). Desligado, o script não lê o banco, não chama `pg_dump` e não fala com o B2. A migração segue como hoje.
+
+Ligado, o script faz `pg_dump -Fc` (formato custom) do `DATABASE_URL` e envia o arquivo ao bucket S3 do Backblaze B2 antes de qualquer `alembic`. Cada execução grava uma chave nova: `sigpmf/pre-migrate/sigpmf-<UTC>-<sha ou sem-sha>-<sufixo>.dump`. O script não lista o bucket para apagar e não envia DeleteObject. Um multipart que falha no meio é abortado, porque não chegou a ser um backup concluído. O arquivo local temporário sai do container nos dois casos.
+
+Se `SIGPMF_BACKUP_B2=true` e faltar variável, o `pg_dump` falhar ou o envio falhar, o processo sai 1 com a mensagem `a migração não vai rodar`. O `&&` do Dockerfile não chega no `alembic`. O container não sobe. A migração não roda sem um dump novo no B2.
+
+| Variável | Com o backup ligado | Valor |
+|---|---|---|
+| `SIGPMF_BACKUP_B2` | liga o recurso | só `true`. Ausente ou outro valor = desligado |
+| `SIGPMF_BACKUP_B2_KEY_ID` | obrigatória | keyID da application key do B2. Só no Coolify |
+| `SIGPMF_BACKUP_B2_APPLICATION_KEY` | obrigatória | application key do B2. Só no Coolify |
+| `SIGPMF_BACKUP_B2_BUCKET` | obrigatória | `ServidoresVPS` |
+| `SIGPMF_BACKUP_B2_ENDPOINT` | opcional | padrão `s3.us-east-005.backblazeb2.com`. Com esquema, só `https` |
+| `SIGPMF_BACKUP_B2_REGION` | opcional | padrão `us-east-005`, a região de `s3.<região>.backblazeb2.com` |
+| `SIGPMF_BACKUP_B2_PREFIX` | opcional | padrão `sigpmf/pre-migrate/`. Fica ao lado dos backups do Coolify; este script não apaga os de lá |
+| `SIGPMF_BACKUP_B2_TIMEOUT_S` | opcional | padrão 3600, entre 30 e 86400. Vazio usa o padrão. Texto inválido com o backup ligado aborta o boot |
+| `SIGPMF_BACKUP_DIR` | opcional | diretório absoluto e gravável para o dump local. Vazio = temporário do container. O arquivo é removido depois do envio |
+| `SIGPMF_BACKEND_START_PERIOD` | opcional | padrão `20s`, o de hoje. Com o backup ligado, use um valor que caiba o dump e o envio (ex.: `60m`) |
+
+A keyID e a application key não entram no repositório, no `.env` versionado nem em chat. O `.env.example` deixa a flag em `false` e o resto vazio. O compose declara os nomes com padrão vazio: o Coolify só repassa variável declarada, e vazio mantém o backup desligado.
+
+A imagem instala `postgresql-client-16`. Com o backup ligado, `pg_dump` e `pg_restore` precisam ser 16 ou mais novos (o servidor é 16). Cliente ausente ou mais velho aborta o boot antes da migração.
+
+Enquanto o backup roda, o uvicorn ainda não escuta. O healthcheck só passa depois da migração. Com o backup desligado o tempo de subida não muda. Com ele ligado, o timeout de deploy do Coolify e `SIGPMF_BACKEND_START_PERIOD` precisam cobrir o dump e o envio. Se o deploy for interrompido no meio, a migração não rodou. Objeto já fechado no B2 permanece. O boot seguinte grava outra chave.
+
+O cliente HTTP não usa `HTTP_PROXY` do ambiente. O upload é path-style em `https://<endpoint>/<bucket>/<chave>`, que aceita o nome `ServidoresVPS`.
+
+### Restore fora de produção
+
+`python -m scripts.restaurar_backup` (diretório `backend/`, cliente PostgreSQL 16+ no PATH) não lê `DATABASE_URL` e não apaga objeto no B2. O nome do banco de destino termina com `_test`, `_ensaio`, `_restore` ou `_descartavel`. O host precisa ser `localhost`, `127.0.0.1` ou `::1`, salvo com `--permitir-host-remoto` (o nome do banco continua obrigatório). A URL pode ir em `--destino` ou em `SIGPMF_RESTORE_DATABASE_URL` (a variável de ambiente não aparece na linha de comando).
+
+```bash
+# o banco descartável já existe e está vazio
+SIGPMF_RESTORE_DATABASE_URL='postgresql://USUARIO:SENHA@127.0.0.1:5432/sigpmf_ensaio' \
+  python -m scripts.restaurar_backup --arquivo backups/sigpmf-AAAA.dump
+
+# baixa uma chave do B2. Usa KEY_ID, APPLICATION_KEY, BUCKET e, se quiser, ENDPOINT/REGION/PREFIX.
+# SIGPMF_BACKUP_B2=true não é necessário aqui.
+SIGPMF_RESTORE_DATABASE_URL='postgresql://USUARIO:SENHA@127.0.0.1:5432/sigpmf_ensaio' \
+  python -m scripts.restaurar_backup --chave 'sigpmf/pre-migrate/sigpmf-....dump'
+```
+
+Saída 0 restaura e imprime `restore ok`. Saída 2 recusa destino ou argumento e não chama `pg_restore`. Saída 1 é falha de arquivo, download ou `pg_restore`. `--sobrescrever` acrescenta `--clean --if-exists` e apaga objetos nesse banco descartável antes de recriar. Sem a flag, banco que já tem as tabelas falha e fica como está.
+
+Ensaio local, sem B2 e sem o Postgres do SIGPMF:
+
+```bash
+SIGPMF_PYTHON=/caminho/do/venv/bin/python scripts/ensaiar_restore_backup.sh
+```
+
+O script sobe um cluster temporário em `/tmp`, grava uma linha sintética, recusa um destino chamado `sigpmf`, restaura em `sigpmf_ensaio`, confere a linha e apaga o cluster.
 
 ## Operação
 - Saúde: `curl http://localhost:$HTTP_PORT/api/health` → `{"status":"ok","db":"ok","versao":...}` (503 se o banco cair).
